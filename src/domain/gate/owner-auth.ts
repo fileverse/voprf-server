@@ -4,7 +4,9 @@
 // ucans.verify() does the capability match; only the issuer→on-chain-owner check
 // stays manual (it's an external fact the UCAN can't carry).
 // Capability shape mirrors the client mint: with {scheme:'gate', hierPart:docId},
-// can {namespace:'gate', segments:['ADMIN'|'INVITE']}.
+// can {namespace:'gate', segments:['ADMIN'|'INVITE'|'REVOKE']}. REVOKE is the op-scoped
+// variant /revoke accepts from the collab server's worker (TEC-3404 P2): its signed facts
+// name the one call it is good for, and the body must equal them.
 import * as ucans from "@ucans/ucans";
 import {
   readOnChainOwnerDid,
@@ -14,39 +16,44 @@ import {
 import { throwError } from "../../infra/error-handler";
 import { GateErrorCode } from "../../infra/gate-errors";
 import type { GateAnchorRef, GateDocRecord } from "../../infra/database/models";
-import { verifyIdentityUcan } from "./identity-ucan";
+import { verifyIdentityUcan, type IdentityUcanOp } from "./identity-ucan";
 
-export type GateAbilitySegment = "ADMIN" | "INVITE";
+export type GateAbilitySegment = "ADMIN" | "INVITE" | "REVOKE";
 
 export interface ValidatedGateUcan {
   issuerDid: string;
   facts: Record<string, unknown>[];
 }
 
-export const validateGateUcan = async (
-  token: string,
-  hierPart: string,
-  segment: GateAbilitySegment
-): Promise<ValidatedGateUcan> => {
-  let parsed: Awaited<ReturnType<typeof ucans.validate>>;
+type ParsedUcan = Awaited<ReturnType<typeof ucans.validate>>;
+
+/** Signature + time (401 on failure) and self-audience: rejects owner-signed tokens addressed to other services. */
+const parseSelfAudiencedUcan = async (token: string): Promise<ParsedUcan> => {
+  let parsed: ParsedUcan;
   try {
     parsed = await ucans.validate(token);
   } catch {
     return throwError({ code: 401, message: GateErrorCode.INVALID_UCAN });
   }
-
-  // Self-audience: rejects owner-signed tokens addressed to other services.
   if (parsed.payload.aud !== parsed.payload.iss) {
     return throwError({ code: 401, message: GateErrorCode.INVALID_UCAN });
   }
+  return parsed;
+};
 
-  // Capability check — delegated to @ucans/ucans's own matcher rather than hand-walking
-  // payload.att. The token is self-signed by the owner (no proofs), so the required
-  // capability is rooted at the token's OWN issuer (rootIssuer = iss). It is deliberately
-  // NOT rooted at the on-chain owner: that cross-check stays separate (assertIssuerIs*)
-  // so a valid-cap/wrong-owner token fails with NOT_DOC_OWNER, not a generic cap error.
-  // Default equalCanDelegate semantics preserve the old strict match (ADMIN ≠ INVITE,
-  // exact single segment); the scheme/namespace matching is case-insensitive per the lib.
+// Capability check — delegated to @ucans/ucans's own matcher rather than hand-walking
+// payload.att. The token is self-signed by the owner (no proofs), so the required
+// capability is rooted at the token's OWN issuer (rootIssuer = iss). It is deliberately
+// NOT rooted at the on-chain owner: that cross-check stays separate (assertIssuerIs*)
+// so a valid-cap/wrong-owner token fails with NOT_DOC_OWNER, not a generic cap error.
+// Default equalCanDelegate semantics preserve the old strict match (ADMIN ≠ INVITE,
+// exact single segment); the scheme/namespace matching is case-insensitive per the lib.
+const holdsCapability = async (
+  token: string,
+  parsed: ParsedUcan,
+  hierPart: string,
+  segment: GateAbilitySegment
+): Promise<boolean> => {
   const verification = await ucans.verify(token, {
     audience: parsed.payload.aud,
     requiredCapabilities: [
@@ -59,14 +66,24 @@ export const validateGateUcan = async (
       },
     ],
   });
-  if (!verification.ok) {
+  return verification.ok;
+};
+
+const toValidated = (parsed: ParsedUcan): ValidatedGateUcan => ({
+  issuerDid: parsed.payload.iss,
+  facts: (parsed.payload.fct ?? []) as Record<string, unknown>[],
+});
+
+export const validateGateUcan = async (
+  token: string,
+  hierPart: string,
+  segment: GateAbilitySegment
+): Promise<ValidatedGateUcan> => {
+  const parsed = await parseSelfAudiencedUcan(token);
+  if (!(await holdsCapability(token, parsed, hierPart, segment))) {
     return throwError({ code: 403, message: GateErrorCode.MISSING_CAPABILITY });
   }
-
-  return {
-    issuerDid: parsed.payload.iss,
-    facts: (parsed.payload.fct ?? []) as Record<string, unknown>[],
-  };
+  return toValidated(parsed);
 };
 
 /** Capability + LIVE on-chain owner cross-check. Never TOFU, never stored. */
@@ -159,6 +176,55 @@ export const assertCollaboratorAuthorized = async (
   return issuerDid;
 };
 
+/** The body of one /revoke, as the op-scoped token's facts must restate it. */
+export interface RevokeCallScope {
+  idHash: string;
+  epoch: number;
+  addToDenylist: boolean;
+}
+
+const factsBindRevoke = (facts: Record<string, unknown>[], scope: RevokeCallScope): boolean =>
+  facts.some(
+    (fact) =>
+      fact.idHash === scope.idHash && fact.epoch === scope.epoch && fact.addToDenylist === scope.addToDenylist
+  );
+
+/**
+ * /revoke authorization (TEC-3404 P2). Two token shapes are accepted on one parse:
+ *  - gate/ADMIN: the session token the owner's tab mints today; authorized exactly as
+ *    assertCollaboratorAuthorized.
+ *  - gate/REVOKE: the op-scoped token the owner's device staged on a share intent for the
+ *    collab server's worker to present after the anchor. Its signed facts (idHash, epoch,
+ *    addToDenylist) must equal the request body; the capability's hierPart already pins the
+ *    docId. A mismatch is 403 OP_SCOPE_MISMATCH: the token is real, it is just not for this call.
+ * Both shapes then pass the same LIVE on-chain collaborator/owner cross-check, so a staged
+ * token stops working the moment its issuer is no longer a collaborator.
+ */
+export const assertRevokeAuthorized = async (
+  token: string,
+  docId: string,
+  anchorRef: GateAnchorRef,
+  scope: RevokeCallScope
+): Promise<string> => {
+  const parsed = await parseSelfAudiencedUcan(token);
+  if (!(await holdsCapability(token, parsed, docId, "ADMIN"))) {
+    if (!(await holdsCapability(token, parsed, docId, "REVOKE"))) {
+      return throwError({ code: 403, message: GateErrorCode.MISSING_CAPABILITY });
+    }
+    if (!factsBindRevoke(toValidated(parsed).facts, scope)) {
+      return throwError({ code: 403, message: GateErrorCode.OP_SCOPE_MISMATCH });
+    }
+  }
+  const { issuerDid, facts } = toValidated(parsed);
+  const actorAddress = extractActorAddress(facts);
+  if (!actorAddress) {
+    await assertIssuerIsOnChainOwner(issuerDid, anchorRef, GateErrorCode.NOT_DOC_OWNER);
+    return issuerDid;
+  }
+  await assertIssuerIsPortalCollaborator(issuerDid, anchorRef, actorAddress, GateErrorCode.NOT_DOC_OWNER);
+  return issuerDid;
+};
+
 /**
  * Group-INVITE-path owner cross-check: the group voucher issuer must be the live
  * on-chain PORTAL owner (personal: the user; team: the workspace ASA). Mirrors
@@ -189,13 +255,17 @@ export const assertIssuerIsOnChainPortalOwner = async (
  * NOTE: creator-only for now. A workspace-admin arm is deferred — the shared workspace
  * credential can't distinguish an admin from a member on-chain until the collaborator
  * contract is wired, so an admin currently cannot run these ops on a member-created doc.
+ *
+ * `op` is the one call an op-scoped proof may be bound to (TEC-3404 P2). Only /revoke
+ * passes it; every other route leaves it out and so refuses a proof that carries an op.
  */
 export const assertDocOwnerIdentity = async (
   identityUcan: string | undefined,
-  doc: GateDocRecord
+  doc: GateDocRecord,
+  op?: IdentityUcanOp
 ): Promise<void> => {
   if (!doc.ownerIdentityContract) return; // legacy doc: collaborator-auth only
-  const identity = identityUcan ? await verifyIdentityUcan(identityUcan) : null;
+  const identity = identityUcan ? await verifyIdentityUcan(identityUcan, op) : null;
   if (identity?.identityContractAddress !== doc.ownerIdentityContract) {
     throwError({ code: 403, message: GateErrorCode.NOT_DOC_OWNER });
   }

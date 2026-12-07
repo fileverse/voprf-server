@@ -1,12 +1,15 @@
 // POST /gate/revoke — owner-asserted forward-only epoch advance + member removal.
 // epoch ≥ 1 (400, via Joi) is checked before the stale-epoch (409) test.
+// Accepts the owner's session tokens (gate/ADMIN + session identity proof) and, since
+// TEC-3404 P2, the op-scoped pair a share intent staged for the collab server's worker
+// (gate/REVOKE + op-bound identity proof), both bound to this exact body.
 import { Request, Response } from "express";
 import { validate, Joi } from "../middleware";
 import { throwError } from "../../infra/error-handler";
 import { GateErrorCode } from "../../infra/gate-errors";
 import {
-  assertCollaboratorAuthorized,
   assertDocOwnerIdentity,
+  assertRevokeAuthorized,
   deriveEditHandle,
   getGateDoc,
   revokeGateMember,
@@ -37,10 +40,12 @@ async function revokeMember(req: Request, res: Response): Promise<void> {
   const doc = await getGateDoc(docId);
   if (!doc) return throwError({ code: 404, message: GateErrorCode.DOC_NOT_REGISTERED });
 
-  await assertCollaboratorAuthorized(ownerUcan, docId, doc.anchorRef);
-  await assertDocOwnerIdentity(identityUcan, doc);
+  // The gate's default when the flag is absent; the op-scoped facts restate the resolved value.
+  const denylist = addToDenylist ?? true;
+  await assertRevokeAuthorized(ownerUcan, docId, doc.anchorRef, { idHash, epoch, addToDenylist: denylist });
+  await assertDocOwnerIdentity(identityUcan, doc, { docId, idHash, epoch });
 
-  const outcome = await revokeGateMember(docId, idHash, epoch, addToDenylist ?? true);
+  const outcome = await revokeGateMember(docId, idHash, epoch, denylist);
   if (outcome.kind === "unknown-doc") return throwError({ code: 404, message: GateErrorCode.DOC_NOT_REGISTERED });
   if (outcome.kind === "stale-epoch") {
     return throwError({
