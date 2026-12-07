@@ -3,6 +3,7 @@ export { getGateDoc } from "./get";
 export { registerGateDoc } from "./register";
 export type { RegisterOutcome } from "./register";
 export { verifyIdentityUcan } from "./identity-ucan";
+export type { IdentityUcanOp } from "./identity-ucan";
 export { appendEnrollment } from "./enroll";
 export type { EnrollOutcome } from "./enroll";
 export { revokeGateMember } from "./revoke";
@@ -46,13 +47,14 @@ export {
   validateGateUcan,
   assertOwnerAuthorized,
   assertCollaboratorAuthorized,
+  assertRevokeAuthorized,
   assertDocOwnerIdentity,
   assertIssuerIsPortalCollaborator,
   assertIssuerIsOnChainOwner,
   assertIssuerIsOnChainPortalOwner,
   assertGroupOwnerAuthorized,
 } from "./owner-auth";
-export type { GateAbilitySegment, ValidatedGateUcan } from "./owner-auth";
+export type { GateAbilitySegment, ValidatedGateUcan, RevokeCallScope } from "./owner-auth";
 export { validateVoucherClaims, validateGroupVoucherClaims, bindsToAttestedIdentifier } from "./enroll-verification";
 export type { VoucherClaims } from "./enroll-verification";
 export { deriveEditHandle, verifyEditSignatureAndDeriveCommitment } from "./edit-signature";

@@ -24,6 +24,7 @@ async function mintIdentityUcan(args: {
   audience: string;
   addressInFacts: string;
   addressInCap: string;
+  op?: unknown;
 }): Promise<string> {
   const built = await ucans.build({
     issuer: args.issuer,
@@ -34,7 +35,7 @@ async function mintIdentityUcan(args: {
         can: { namespace: "identity", segments: ["PROVE"] },
       },
     ],
-    facts: [{ identityContractAddress: args.addressInFacts }],
+    facts: [{ identityContractAddress: args.addressInFacts, ...(args.op !== undefined ? { op: args.op } : {}) }],
     lifetimeInSeconds: 300,
   });
   return ucans.encode(built);
@@ -144,5 +145,72 @@ describe("verifyIdentityUcan", () => {
       lifetimeInSeconds: 300,
     });
     expect(await verifyIdentityUcan(ucans.encode(built))).toBeNull();
+  });
+
+  // TEC-3404 P2: a proof the owner's device minted for one revoke, presented later by the
+  // collab server's worker. The signed `op` fact pins it to that call.
+  describe("op-bound proof", () => {
+    const OP = { docId: "doc-1", idHash: "idhash-1", epoch: 4 };
+
+    it("is accepted when the route expects the same op", async () => {
+      const idKey = await ucans.EdKeypair.create();
+      getIdentitySigningDid.mockResolvedValue(idKey.did());
+      const token = await mintIdentityUcan({
+        issuer: idKey,
+        audience: GATE_DID,
+        addressInFacts: IDENTITY_CONTRACT,
+        addressInCap: IDENTITY_CONTRACT,
+        op: OP,
+      });
+      expect(await verifyIdentityUcan(token, { ...OP })).toEqual({
+        identityContractAddress: IDENTITY_CONTRACT.toLowerCase(),
+      });
+    });
+
+    it("is refused on a route that expects no op (every route but /revoke)", async () => {
+      const idKey = await ucans.EdKeypair.create();
+      getIdentitySigningDid.mockResolvedValue(idKey.did());
+      const token = await mintIdentityUcan({
+        issuer: idKey,
+        audience: GATE_DID,
+        addressInFacts: IDENTITY_CONTRACT,
+        addressInCap: IDENTITY_CONTRACT,
+        op: OP,
+      });
+      expect(await verifyIdentityUcan(token)).toBeNull();
+      expect(getIdentitySigningDid).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["docId", { ...OP, docId: "doc-2" }],
+      ["idHash", { ...OP, idHash: "idhash-2" }],
+      ["epoch", { ...OP, epoch: 5 }],
+      ["epoch type", { ...OP, epoch: "4" as unknown as number }],
+    ])("is refused when the body differs in %s", async (_field, bodyOp) => {
+      const idKey = await ucans.EdKeypair.create();
+      getIdentitySigningDid.mockResolvedValue(idKey.did());
+      const token = await mintIdentityUcan({
+        issuer: idKey,
+        audience: GATE_DID,
+        addressInFacts: IDENTITY_CONTRACT,
+        addressInCap: IDENTITY_CONTRACT,
+        op: OP,
+      });
+      expect(await verifyIdentityUcan(token, bodyOp)).toBeNull();
+    });
+
+    it("leaves the session proof (no op fact) accepted on a route that expects an op", async () => {
+      const idKey = await ucans.EdKeypair.create();
+      getIdentitySigningDid.mockResolvedValue(idKey.did());
+      const token = await mintIdentityUcan({
+        issuer: idKey,
+        audience: GATE_DID,
+        addressInFacts: IDENTITY_CONTRACT,
+        addressInCap: IDENTITY_CONTRACT,
+      });
+      expect(await verifyIdentityUcan(token, OP)).toEqual({
+        identityContractAddress: IDENTITY_CONTRACT.toLowerCase(),
+      });
+    });
   });
 });
