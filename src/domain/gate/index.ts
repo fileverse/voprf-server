@@ -45,16 +45,16 @@ export type { AcceptedRootEntry } from "./resolve-roots";
 export * from "./roles";
 export {
   validateGateUcan,
-  assertOwnerAuthorized,
   assertCollaboratorAuthorized,
+  assertRegisterAuthorized,
+  assertShareAuthorized,
   assertRevokeAuthorized,
   assertDocOwnerIdentity,
-  assertIssuerIsPortalCollaborator,
-  assertIssuerIsOnChainOwner,
+  assertVoucherIssuerAuthorized,
   assertIssuerIsOnChainPortalOwner,
   assertGroupOwnerAuthorized,
 } from "./owner-auth";
-export type { GateAbilitySegment, ValidatedGateUcan, RevokeCallScope } from "./owner-auth";
+export type { GateAbilitySegment, ValidatedGateUcan, RevokeCallScope, ShareAccess } from "./owner-auth";
 export { validateVoucherClaims, validateGroupVoucherClaims, bindsToAttestedIdentifier } from "./enroll-verification";
 export type { VoucherClaims } from "./enroll-verification";
 export { deriveEditHandle, verifyEditSignatureAndDeriveCommitment } from "./edit-signature";

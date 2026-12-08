@@ -8,14 +8,17 @@
 // variant /revoke accepts from the collab server's worker (TEC-3404 P2): its signed facts
 // name the one call it is good for, and the body must equal them.
 import * as ucans from "@ucans/ucans";
+import type { Hex } from "viem";
 import {
   readOnChainOwnerDid,
   readOnChainPortalOwnerDid,
   readCollaboratorKeyForAddress,
 } from "../../infra/chain/portal-reader";
+import { readCanAdmin, readCollaboratorProxy } from "../../infra/chain/collaborator-reader";
 import { throwError } from "../../infra/error-handler";
 import { GateErrorCode } from "../../infra/gate-errors";
 import type { GateAnchorRef, GateDocRecord } from "../../infra/database/models";
+import { assertCollaboratorAdmin, isCollaboratorPublisher } from "./collaborator-auth";
 import { verifyIdentityUcan, type IdentityUcanOp } from "./identity-ucan";
 
 export type GateAbilitySegment = "ADMIN" | "INVITE" | "REVOKE";
@@ -145,35 +148,105 @@ export const assertIssuerIsPortalCollaborator = async (
   }
 };
 
+const assertActorIsCollaborator = async (
+  issuerDid: string,
+  facts: Record<string, unknown>[],
+  anchorRef: GateAnchorRef
+): Promise<void> => {
+  const actorAddress = extractActorAddress(facts);
+  if (!actorAddress) {
+    await assertIssuerIsOnChainOwner(issuerDid, anchorRef, GateErrorCode.NOT_DOC_OWNER);
+    return;
+  }
+  await assertIssuerIsPortalCollaborator(issuerDid, anchorRef, actorAddress, GateErrorCode.NOT_DOC_OWNER);
+};
+
+const assertDocAdmin = async (
+  issuerDid: string,
+  facts: Record<string, unknown>[],
+  anchorRef: GateAnchorRef
+): Promise<Hex | null> => {
+  const proxy = await readCollaboratorProxy(anchorRef);
+  if (proxy) {
+    await assertCollaboratorAdmin(proxy, issuerDid, anchorRef);
+    return proxy;
+  }
+  await assertActorIsCollaborator(issuerDid, facts, anchorRef);
+  return null;
+};
+
+/** INVITE voucher issuer: canAdmin in a Collaborator workspace, otherwise today's checks. */
+export const assertVoucherIssuerAuthorized = async (
+  issuerDid: string,
+  anchorRef: GateAnchorRef,
+  actorAddress?: string
+): Promise<void> => {
+  const proxy = await readCollaboratorProxy(anchorRef);
+  if (proxy) return assertCollaboratorAdmin(proxy, issuerDid, anchorRef);
+  if (actorAddress) {
+    return assertIssuerIsPortalCollaborator(issuerDid, anchorRef, actorAddress, GateErrorCode.NOT_DOC_OWNER);
+  }
+  return assertIssuerIsOnChainOwner(issuerDid, anchorRef, GateErrorCode.NOT_DOC_OWNER);
+};
+
 /**
  * Doc-admin authorization broadened to ANY current portal collaborator
- * (register/share/attach/detach). The actor's collaborator address rides in the
- * signed UCAN facts; we verify collaboratorKeys(actorAddress) === issuerDid.
+ * (relabel, reinstate, attach, detach; register and share use their own checks below).
+ * The actor's collaborator address rides in the signed UCAN facts; we verify collaboratorKeys(actorAddress) === issuerDid.
  * Backward-compat: a token with no actor fact falls back to the owner-only check
  * so pre-rollout clients keep working.
+ * In a Collaborator workspace only canAdmin decides and the actor fact is ignored.
+ * Returns the proxy that decided the mode (null: not a Collaborator workspace).
  */
 export const assertCollaboratorAuthorized = async (
   token: string,
   docId: string,
   anchorRef: GateAnchorRef
-): Promise<string> => {
+): Promise<Hex | null> => {
   const { issuerDid, facts } = await validateGateUcan(token, docId, "ADMIN");
-  const actorAddress = extractActorAddress(facts);
-  if (!actorAddress) {
-    await assertIssuerIsOnChainOwner(
-      issuerDid,
-      anchorRef,
-      GateErrorCode.NOT_DOC_OWNER
-    );
-    return issuerDid;
+  return assertDocAdmin(issuerDid, facts, anchorRef);
+};
+
+/** Register: canAdmin, or the publisher lane when it only creates a missing record. */
+export const assertRegisterAuthorized = async (
+  token: string,
+  docId: string,
+  anchorRef: GateAnchorRef,
+  ifAbsent: boolean
+): Promise<{ issuerDid: string; collaborator: boolean }> => {
+  const { issuerDid, facts } = await validateGateUcan(token, docId, "ADMIN");
+  const proxy = await readCollaboratorProxy(anchorRef);
+  if (!proxy) {
+    await assertActorIsCollaborator(issuerDid, facts, anchorRef);
+    return { issuerDid, collaborator: false };
   }
-  await assertIssuerIsPortalCollaborator(
-    issuerDid,
-    anchorRef,
-    actorAddress,
-    GateErrorCode.NOT_DOC_OWNER
-  );
-  return issuerDid;
+  if (await readCanAdmin(proxy, anchorRef.fileId, issuerDid)) return { issuerDid, collaborator: true };
+  if (ifAbsent && (await isCollaboratorPublisher(proxy, issuerDid, anchorRef))) {
+    return { issuerDid, collaborator: true };
+  }
+  return throwError({ code: 403, message: GateErrorCode.NOT_DOC_OWNER });
+};
+
+export type ShareAccess = "full" | "view";
+
+/** Share: all three shares for canAdmin; the publisher lane gets the view share up to the current epoch. */
+export const assertShareAuthorized = async (
+  token: string,
+  docId: string,
+  doc: GateDocRecord,
+  epoch: number
+): Promise<ShareAccess> => {
+  const { issuerDid, facts } = await validateGateUcan(token, docId, "ADMIN");
+  const proxy = await readCollaboratorProxy(doc.anchorRef);
+  if (!proxy) {
+    await assertActorIsCollaborator(issuerDid, facts, doc.anchorRef);
+    return "full";
+  }
+  if (await readCanAdmin(proxy, doc.anchorRef.fileId, issuerDid)) return "full";
+  if (epoch <= doc.currentEpoch && (await isCollaboratorPublisher(proxy, issuerDid, doc.anchorRef))) {
+    return "view";
+  }
+  return throwError({ code: 403, message: GateErrorCode.NOT_DOC_OWNER });
 };
 
 /** The body of one /revoke, as the op-scoped token's facts must restate it. */
@@ -198,14 +271,15 @@ const factsBindRevoke = (facts: Record<string, unknown>[], scope: RevokeCallScop
  *    addToDenylist) must equal the request body; the capability's hierPart already pins the
  *    docId. A mismatch is 403 OP_SCOPE_MISMATCH: the token is real, it is just not for this call.
  * Both shapes then pass the same LIVE on-chain collaborator/owner cross-check, so a staged
- * token stops working the moment its issuer is no longer a collaborator.
+ * token stops working the moment its issuer is no longer a collaborator (in a Collaborator
+ * workspace: no longer passes canAdmin). Returns the proxy that decided the mode, or null.
  */
 export const assertRevokeAuthorized = async (
   token: string,
   docId: string,
   anchorRef: GateAnchorRef,
   scope: RevokeCallScope
-): Promise<string> => {
+): Promise<Hex | null> => {
   const parsed = await parseSelfAudiencedUcan(token);
   if (!(await holdsCapability(token, parsed, docId, "ADMIN"))) {
     if (!(await holdsCapability(token, parsed, docId, "REVOKE"))) {
@@ -216,13 +290,7 @@ export const assertRevokeAuthorized = async (
     }
   }
   const { issuerDid, facts } = toValidated(parsed);
-  const actorAddress = extractActorAddress(facts);
-  if (!actorAddress) {
-    await assertIssuerIsOnChainOwner(issuerDid, anchorRef, GateErrorCode.NOT_DOC_OWNER);
-    return issuerDid;
-  }
-  await assertIssuerIsPortalCollaborator(issuerDid, anchorRef, actorAddress, GateErrorCode.NOT_DOC_OWNER);
-  return issuerDid;
+  return assertDocAdmin(issuerDid, facts, anchorRef);
 };
 
 /**
@@ -252,9 +320,8 @@ export const assertIssuerIsOnChainPortalOwner = async (
  * collaborator-auth alone — no regression. Both addresses are lowercase-canonical
  * (register stores lowercased; verifyIdentityUcan returns lowercased).
  *
- * NOTE: creator-only for now. A workspace-admin arm is deferred — the shared workspace
- * credential can't distinguish an admin from a member on-chain until the collaborator
- * contract is wired, so an admin currently cannot run these ops on a member-created doc.
+ * NOTE: creator-only outside Collaborator workspaces. In one (non-null proxy from the
+ * preceding admin check) this binding is skipped, because canAdmin already names the caller.
  *
  * `op` is the one call an op-scoped proof may be bound to (TEC-3404 P2). Only /revoke
  * passes it; every other route leaves it out and so refuses a proof that carries an op.
@@ -262,9 +329,11 @@ export const assertIssuerIsOnChainPortalOwner = async (
 export const assertDocOwnerIdentity = async (
   identityUcan: string | undefined,
   doc: GateDocRecord,
+  collaboratorProxy: Hex | null,
   op?: IdentityUcanOp
 ): Promise<void> => {
   if (!doc.ownerIdentityContract) return; // legacy doc: collaborator-auth only
+  if (collaboratorProxy) return; // canAdmin already named the caller
   const identity = identityUcan ? await verifyIdentityUcan(identityUcan, op) : null;
   if (identity?.identityContractAddress !== doc.ownerIdentityContract) {
     throwError({ code: 403, message: GateErrorCode.NOT_DOC_OWNER });

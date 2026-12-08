@@ -7,6 +7,14 @@ vi.mock("./identity-ucan", () => ({
   verifyIdentityUcan: (...a: unknown[]) => verifyIdentityUcan(...a),
 }));
 
+const readCollaboratorProxy = vi.fn();
+vi.mock("../../infra/chain/collaborator-reader", () => ({
+  readCollaboratorProxy: (...a: unknown[]) => readCollaboratorProxy(...a),
+  readCanAdmin: vi.fn(),
+  readCanPublish: vi.fn(),
+  readResolveDid: vi.fn(),
+}));
+
 const readOnChainOwnerDid = vi.fn();
 const readCollaboratorKeyForAddress = vi.fn();
 vi.mock("../../infra/chain/portal-reader", () => ({
@@ -34,30 +42,33 @@ function doc(overrides: Partial<GateDocRecord> = {}): GateDocRecord {
 }
 
 describe("assertDocOwnerIdentity", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    readCollaboratorProxy.mockResolvedValue(null);
+  });
 
   it("passes without checking identity for a legacy doc (no ownerIdentityContract)", async () => {
-    await expect(assertDocOwnerIdentity("any-ucan", doc())).resolves.toBeUndefined();
+    await expect(assertDocOwnerIdentity("any-ucan", doc(), null)).resolves.toBeUndefined();
     expect(verifyIdentityUcan).not.toHaveBeenCalled();
   });
 
   it("passes when the identity UCAN resolves to the bound creator contract", async () => {
     verifyIdentityUcan.mockResolvedValue({ identityContractAddress: OWNER_CONTRACT });
     await expect(
-      assertDocOwnerIdentity("owner-ucan", doc({ ownerIdentityContract: OWNER_CONTRACT }))
+      assertDocOwnerIdentity("owner-ucan", doc({ ownerIdentityContract: OWNER_CONTRACT }), null)
     ).resolves.toBeUndefined();
   });
 
   it("rejects 403 when the identity UCAN resolves to a different contract", async () => {
     verifyIdentityUcan.mockResolvedValue({ identityContractAddress: "0xdifferent00000000000000000000000000000009" });
     await expect(
-      assertDocOwnerIdentity("collaborator-ucan", doc({ ownerIdentityContract: OWNER_CONTRACT }))
+      assertDocOwnerIdentity("collaborator-ucan", doc({ ownerIdentityContract: OWNER_CONTRACT }), null)
     ).rejects.toMatchObject({ code: 403, message: GateErrorCode.NOT_DOC_OWNER });
   });
 
   it("rejects 403 when a bound doc receives no identity proof (does not call verify)", async () => {
     await expect(
-      assertDocOwnerIdentity(undefined, doc({ ownerIdentityContract: OWNER_CONTRACT }))
+      assertDocOwnerIdentity(undefined, doc({ ownerIdentityContract: OWNER_CONTRACT }), null)
     ).rejects.toMatchObject({ code: 403, message: GateErrorCode.NOT_DOC_OWNER });
     expect(verifyIdentityUcan).not.toHaveBeenCalled();
   });
@@ -65,14 +76,14 @@ describe("assertDocOwnerIdentity", () => {
   it("rejects 403 when the identity proof fails to verify (returns null)", async () => {
     verifyIdentityUcan.mockResolvedValue(null);
     await expect(
-      assertDocOwnerIdentity("bad-ucan", doc({ ownerIdentityContract: OWNER_CONTRACT }))
+      assertDocOwnerIdentity("bad-ucan", doc({ ownerIdentityContract: OWNER_CONTRACT }), null)
     ).rejects.toMatchObject({ code: 403, message: GateErrorCode.NOT_DOC_OWNER });
   });
 
   it("passes the op through to the identity verifier (the /revoke binding)", async () => {
     verifyIdentityUcan.mockResolvedValue({ identityContractAddress: OWNER_CONTRACT });
     const op = { docId: "doc-1", idHash: "idhash-1", epoch: 4 };
-    await assertDocOwnerIdentity("owner-ucan", doc({ ownerIdentityContract: OWNER_CONTRACT }), op);
+    await assertDocOwnerIdentity("owner-ucan", doc({ ownerIdentityContract: OWNER_CONTRACT }), null, op);
     expect(verifyIdentityUcan).toHaveBeenCalledWith("owner-ucan", op);
   });
 });
@@ -107,13 +118,16 @@ describe("assertRevokeAuthorized", () => {
     return ucans.encode(built);
   }
 
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    readCollaboratorProxy.mockResolvedValue(null);
+  });
 
   it("accepts the session gate/ADMIN token exactly as the other owner ops do", async () => {
     const owner = await ucans.EdKeypair.create();
     readCollaboratorKeyForAddress.mockResolvedValue(owner.did());
     const token = await mintOwnerToken({ issuer: owner, segment: "ADMIN", facts: { actorAddress: ACTOR } });
-    await expect(assertRevokeAuthorized(token, DOC_ID, ANCHOR, SCOPE)).resolves.toBe(owner.did());
+    await expect(assertRevokeAuthorized(token, DOC_ID, ANCHOR, SCOPE)).resolves.toBeNull();
     expect(readCollaboratorKeyForAddress).toHaveBeenCalledWith(ANCHOR, ACTOR);
   });
 
@@ -121,14 +135,14 @@ describe("assertRevokeAuthorized", () => {
     const owner = await ucans.EdKeypair.create();
     readCollaboratorKeyForAddress.mockResolvedValue(owner.did());
     const token = await mintOwnerToken({ issuer: owner, segment: "REVOKE", facts: { actorAddress: ACTOR, ...SCOPE } });
-    await expect(assertRevokeAuthorized(token, DOC_ID, ANCHOR, SCOPE)).resolves.toBe(owner.did());
+    await expect(assertRevokeAuthorized(token, DOC_ID, ANCHOR, SCOPE)).resolves.toBeNull();
   });
 
   it("falls back to the on-chain owner check for a gate/REVOKE token without an actor fact", async () => {
     const owner = await ucans.EdKeypair.create();
     readOnChainOwnerDid.mockResolvedValue(owner.did());
     const token = await mintOwnerToken({ issuer: owner, segment: "REVOKE", facts: { ...SCOPE } });
-    await expect(assertRevokeAuthorized(token, DOC_ID, ANCHOR, SCOPE)).resolves.toBe(owner.did());
+    await expect(assertRevokeAuthorized(token, DOC_ID, ANCHOR, SCOPE)).resolves.toBeNull();
     expect(readCollaboratorKeyForAddress).not.toHaveBeenCalled();
   });
 

@@ -42,8 +42,8 @@ async function revokeMember(req: Request, res: Response): Promise<void> {
 
   // The gate's default when the flag is absent; the op-scoped facts restate the resolved value.
   const denylist = addToDenylist ?? true;
-  await assertRevokeAuthorized(ownerUcan, docId, doc.anchorRef, { idHash, epoch, addToDenylist: denylist });
-  await assertDocOwnerIdentity(identityUcan, doc, { docId, idHash, epoch });
+  const collaboratorProxy = await assertRevokeAuthorized(ownerUcan, docId, doc.anchorRef, { idHash, epoch, addToDenylist: denylist });
+  await assertDocOwnerIdentity(identityUcan, doc, collaboratorProxy, { docId, idHash, epoch });
 
   const outcome = await revokeGateMember(docId, idHash, epoch, denylist);
   if (outcome.kind === "unknown-doc") return throwError({ code: 404, message: GateErrorCode.DOC_NOT_REGISTERED });

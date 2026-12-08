@@ -6,7 +6,7 @@ import { throwError } from "../../infra/error-handler";
 import { GateErrorCode } from "../../infra/gate-errors";
 import { logger } from "../../logger";
 import { getGateMasterKey } from "../../infra/gate-keys";
-import { assertCollaboratorAuthorized, getGateGroup, registerGateDoc, verifyIdentityUcan } from "../../domain/gate";
+import { assertRegisterAuthorized, getGateGroup, registerGateDoc, verifyIdentityUcan } from "../../domain/gate";
 import type { GateAcceptedRoot, GateAnchorRef } from "../../infra/database/models";
 import { docIdField } from "./validation";
 
@@ -81,14 +81,14 @@ async function registerDoc(req: Request, res: Response): Promise<void> {
     fileId: anchorRef.fileId,
   };
 
-  // Owner-auth against the SUPPLIED anchor (no stored row yet).
-  await assertCollaboratorAuthorized(ownerUcan, docId, anchor);
+  // Admin auth (or the publisher lane when ifAbsent) against the SUPPLIED anchor (no stored row yet).
+  const { collaborator } = await assertRegisterAuthorized(ownerUcan, docId, anchor, ifAbsent === true);
 
-  // Capture the creator's identity binding at first-write (immutable in registerGateDoc). A
+  // Outside Collaborator workspaces, capture the creator's identity binding at first-write (immutable in registerGateDoc). A
   // present-but-invalid proof fails safe to no binding (the doc stays legacy) rather than
   // blocking doc creation — the creator owns the anchor, so a captured value is genuinely theirs.
-  const identity = identityUcan ? await verifyIdentityUcan(identityUcan) : null;
-  if (identityUcan && !identity) {
+  const identity = !collaborator && identityUcan ? await verifyIdentityUcan(identityUcan) : null;
+  if (!collaborator && identityUcan && !identity) {
     // A present-but-unresolved proof means either an invalid UCAN or a transient on-chain
     // read failure. Either way the doc registers UNBOUND and the binding is immutable, so the
     // gap is permanent — log it so a silent "enforces nothing forever" doc is observable.
