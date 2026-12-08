@@ -38,11 +38,11 @@ describe("reinstate records its epoch and a denylisting revoke at or below it is
     );
   });
 
-  it("refuses a denylisting revoke for an idHash reinstated at the same epoch, as stale, without touching the doc", async () => {
+  it("refuses a denylisting revoke for an idHash reinstated at the same epoch, as reinstated-since, without touching the doc", async () => {
     findOneLean.mockResolvedValue(doc({ reinstatedAtEpoch: { h1: 5 } }));
     expect(await revokeGateMember("doc-1", "h1", 5, true)).toEqual({
-      kind: "stale-epoch",
-      currentEpoch: 5,
+      kind: "reinstated-since",
+      reinstatedAtEpoch: 5,
     });
     expect(updateOne).not.toHaveBeenCalled();
   });
@@ -52,8 +52,8 @@ describe("reinstate records its epoch and a denylisting revoke at or below it is
       doc({ currentEpoch: 3, reinstatedAtEpoch: new Map([["h1", 4]]) })
     );
     expect(await revokeGateMember("doc-1", "h1", 4, true)).toEqual({
-      kind: "stale-epoch",
-      currentEpoch: 3,
+      kind: "reinstated-since",
+      reinstatedAtEpoch: 4,
     });
   });
 

@@ -18,6 +18,8 @@ const reinstatedEpochOf = (
 export type RevokeOutcome =
   | { kind: "ok"; wasEdit: boolean; commitment?: string }
   | { kind: "stale-epoch"; currentEpoch: number }
+  /** the idHash was reinstated at or after the target epoch: this pair predates the re-invite */
+  | { kind: "reinstated-since"; reinstatedAtEpoch: number }
   | { kind: "unknown-doc" };
 
 /**
@@ -43,13 +45,15 @@ export const revokeGateMember = async (
     // removal: the re-invite made no epoch move, so the forward-only check alone would
     // let it through at the same epoch and evict the re-invited member. Equal-epoch
     // revokes stay allowed in general (a composed cut makes several at one epoch).
+    // Its own outcome, not stale-epoch: a caller re-running a revoke it lost the
+    // answer to must read this as "nothing to cut", never as a failure to retry.
     const reinstatedAt = reinstatedEpochOf(doc, idHash);
     if (
       addToDenylist &&
       reinstatedAt !== undefined &&
       targetEpoch <= reinstatedAt
     )
-      return { kind: "stale-epoch", currentEpoch: doc.currentEpoch };
+      return { kind: "reinstated-since", reinstatedAtEpoch: reinstatedAt };
 
     const binding = doc.bindings.find((b) => b.idHash === idHash);
     const wasEdit = binding?.role === "edit";
