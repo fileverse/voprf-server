@@ -14,12 +14,12 @@ import {
   getGateDoc,
   revokeGateMember,
 } from "../../domain/gate";
-import { docIdField } from "./validation";
+import { docIdField, idHashField } from "./validation";
 
-const revokeValidation = {
+export const revokeValidation = {
   body: Joi.object({
     docId: docIdField(),
-    idHash: Joi.string().required(),
+    idHash: idHashField(),
     ownerUcan: Joi.string().required(),
     identityUcan: Joi.string(),
     epoch: Joi.number()
@@ -62,6 +62,15 @@ async function revokeMember(req: Request, res: Response): Promise<void> {
     return throwError({
       code: 409,
       message: GateErrorCode.STALE_EPOCH,
+    });
+  }
+  // The member was reinstated since this pair was minted: a replay, not a
+  // removal. A refusal the callers read as done, never a 200 (which would
+  // read as a removal), never STALE_EPOCH (which they retry).
+  if (outcome.kind === "reinstated-since") {
+    return throwError({
+      code: 409,
+      message: GateErrorCode.REINSTATED_SINCE,
     });
   }
   const evictedHandles =

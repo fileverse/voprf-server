@@ -9,12 +9,12 @@ import {
   getGateDoc,
   reinstateGateMember,
 } from "../../domain/gate";
-import { docIdField } from "./validation";
+import { docIdField, idHashField } from "./validation";
 
-const reinstateValidation = {
+export const reinstateValidation = {
   body: Joi.object({
     docId: docIdField(),
-    idHash: Joi.string().required(),
+    idHash: idHashField(),
     ownerUcan: Joi.string().required(),
     identityUcan: Joi.string(),
   }),
