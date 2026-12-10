@@ -20,7 +20,7 @@ import revoke from "./revoke";
 
 describe("gate revoke", () => {
   const docId = "doc-1";
-  const idHash = "member-1";
+  const idHash = `0x${"a".repeat(64)}`;
   const anchorRef = { chainId: 100, portalAddress: "portal", fileId: 1 };
   const gateDoc = (currentEpoch: number) => ({ anchorRef, currentEpoch, bindings: [] });
   const json = vi.fn();
