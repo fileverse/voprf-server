@@ -127,7 +127,7 @@ describe("assertRevokeAuthorized", () => {
     const owner = await ucans.EdKeypair.create();
     readCollaboratorKeyForAddress.mockResolvedValue(owner.did());
     const token = await mintOwnerToken({ issuer: owner, segment: "ADMIN", facts: { actorAddress: ACTOR } });
-    await expect(assertRevokeAuthorized(token, DOC_ID, ANCHOR, SCOPE)).resolves.toBeNull();
+    await expect(assertRevokeAuthorized(token, DOC_ID, ANCHOR, SCOPE)).resolves.toEqual({ capability: "ADMIN", proxy: null });
     expect(readCollaboratorKeyForAddress).toHaveBeenCalledWith(ANCHOR, ACTOR);
   });
 
@@ -135,14 +135,14 @@ describe("assertRevokeAuthorized", () => {
     const owner = await ucans.EdKeypair.create();
     readCollaboratorKeyForAddress.mockResolvedValue(owner.did());
     const token = await mintOwnerToken({ issuer: owner, segment: "REVOKE", facts: { actorAddress: ACTOR, ...SCOPE } });
-    await expect(assertRevokeAuthorized(token, DOC_ID, ANCHOR, SCOPE)).resolves.toBeNull();
+    await expect(assertRevokeAuthorized(token, DOC_ID, ANCHOR, SCOPE)).resolves.toEqual({ capability: "REVOKE", proxy: null });
   });
 
   it("falls back to the on-chain owner check for a gate/REVOKE token without an actor fact", async () => {
     const owner = await ucans.EdKeypair.create();
     readOnChainOwnerDid.mockResolvedValue(owner.did());
     const token = await mintOwnerToken({ issuer: owner, segment: "REVOKE", facts: { ...SCOPE } });
-    await expect(assertRevokeAuthorized(token, DOC_ID, ANCHOR, SCOPE)).resolves.toBeNull();
+    await expect(assertRevokeAuthorized(token, DOC_ID, ANCHOR, SCOPE)).resolves.toEqual({ capability: "REVOKE", proxy: null });
     expect(readCollaboratorKeyForAddress).not.toHaveBeenCalled();
   });
 

@@ -41,6 +41,14 @@ export const groupRefField = () =>
       return value;
     });
 
+// idHash is keccak256 hex from the client (hashIdHash) and, since the reinstate
+// epoch record, a Mongo map key: a `.` or a leading `$` would break the update.
+const ID_HASH_PATTERN = /^0x[0-9a-f]{64}$/;
+
+/** Required idHash: 0x-prefixed lowercase keccak256 hex. */
+export const idHashField = () =>
+  Joi.string().required().pattern(ID_HASH_PATTERN);
+
 /** Required canonical-decimal bigint string — shares the domain rule with release. */
 export const commitmentField = () =>
   Joi.string()

@@ -272,16 +272,20 @@ const factsBindRevoke = (facts: Record<string, unknown>[], scope: RevokeCallScop
  *    docId. A mismatch is 403 OP_SCOPE_MISMATCH: the token is real, it is just not for this call.
  * Both shapes then pass the same LIVE on-chain collaborator/owner cross-check, so a staged
  * token stops working the moment its issuer is no longer a collaborator (in a Collaborator
- * workspace: no longer passes canAdmin). Returns the proxy that decided the mode, or null.
+ * workspace: no longer passes canAdmin). Returns the token's capability and the proxy that
+ * decided the mode (null: not a Collaborator workspace).
  */
 export const assertRevokeAuthorized = async (
   token: string,
   docId: string,
   anchorRef: GateAnchorRef,
   scope: RevokeCallScope
-): Promise<Hex | null> => {
+): Promise<{ capability: "ADMIN" | "REVOKE"; proxy: Hex | null }> => {
   const parsed = await parseSelfAudiencedUcan(token);
-  if (!(await holdsCapability(token, parsed, docId, "ADMIN"))) {
+  const capability = (await holdsCapability(token, parsed, docId, "ADMIN"))
+    ? "ADMIN"
+    : "REVOKE";
+  if (capability === "REVOKE") {
     if (!(await holdsCapability(token, parsed, docId, "REVOKE"))) {
       return throwError({ code: 403, message: GateErrorCode.MISSING_CAPABILITY });
     }
@@ -290,7 +294,8 @@ export const assertRevokeAuthorized = async (
     }
   }
   const { issuerDid, facts } = toValidated(parsed);
-  return assertDocAdmin(issuerDid, facts, anchorRef);
+  const proxy = await assertDocAdmin(issuerDid, facts, anchorRef);
+  return { capability, proxy };
 };
 
 /**

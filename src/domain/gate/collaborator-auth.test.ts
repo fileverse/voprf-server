@@ -86,7 +86,7 @@ describe("doc admin checks in a Collaborator workspace", () => {
     readCollaboratorProxy.mockResolvedValue(PROXY);
     readCanAdmin.mockResolvedValue(true);
     const scope = { idHash: "idhash-1", epoch: 4, addToDenylist: true };
-    await expect(assertRevokeAuthorized(await mintAdminToken(creator), DOC_ID, ANCHOR, scope)).resolves.toBe(PROXY);
+    await expect(assertRevokeAuthorized(await mintAdminToken(creator), DOC_ID, ANCHOR, scope)).resolves.toEqual({ capability: "ADMIN", proxy: PROXY });
   });
 
   it("skip the creator identity binding", async () => {
