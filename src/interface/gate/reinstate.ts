@@ -3,13 +3,18 @@ import { Request, Response } from "express";
 import { validate, Joi } from "../middleware";
 import { throwError } from "../../infra/error-handler";
 import { GateErrorCode } from "../../infra/gate-errors";
-import { assertCollaboratorAuthorized, assertDocOwnerIdentity, getGateDoc, reinstateGateMember } from "../../domain/gate";
-import { docIdField } from "./validation";
+import {
+  assertCollaboratorAuthorized,
+  assertDocOwnerIdentity,
+  getGateDoc,
+  reinstateGateMember,
+} from "../../domain/gate";
+import { docIdField, idHashField } from "./validation";
 
-const reinstateValidation = {
+export const reinstateValidation = {
   body: Joi.object({
     docId: docIdField(),
-    idHash: Joi.string().required(),
+    idHash: idHashField(),
     ownerUcan: Joi.string().required(),
     identityUcan: Joi.string(),
   }),
@@ -24,14 +29,19 @@ async function reinstateMember(req: Request, res: Response): Promise<void> {
   };
 
   const doc = await getGateDoc(docId);
-  if (!doc) return throwError({ code: 404, message: GateErrorCode.DOC_NOT_REGISTERED });
+  if (!doc)
+    return throwError({ code: 404, message: GateErrorCode.DOC_NOT_REGISTERED });
 
   await assertCollaboratorAuthorized(ownerUcan, docId, doc.anchorRef);
   await assertDocOwnerIdentity(identityUcan, doc);
 
   const outcome = await reinstateGateMember(docId, idHash);
-  if (outcome.kind === "unknown-doc") return throwError({ code: 404, message: GateErrorCode.DOC_NOT_REGISTERED });
+  if (outcome.kind === "unknown-doc")
+    return throwError({ code: 404, message: GateErrorCode.DOC_NOT_REGISTERED });
   res.status(204).end();
 }
 
-export default [validate(reinstateValidation, {}, { convert: false }), reinstateMember];
+export default [
+  validate(reinstateValidation, {}, { convert: false }),
+  reinstateMember,
+];

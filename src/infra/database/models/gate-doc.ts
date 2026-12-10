@@ -29,6 +29,10 @@ export interface GateDocRecord {
   bindings: GateBinding[];
   /** idHashes evicted by /revoke; refused at /enroll until /reinstate lifts them. */
   revokedIdHashes: string[];
+  /** idHash → the doc's currentEpoch when /reinstate last lifted it. A denylisting
+   *  /revoke for that idHash at or below this epoch is refused: it is a pair minted
+   *  before the re-invite (a replay), not a new removal. Plain object under lean(). */
+  reinstatedAtEpoch?: Record<string, number>;
   /** lowercase 0x identity-module address of the doc CREATOR, captured immutably at first
    *  register. When set, doc-scoped owner-ops additionally require a matching identity UCAN
    *  (assertDocOwnerIdentity); absent ⇒ legacy doc, collaborator-auth only. */
@@ -49,7 +53,11 @@ const GateDocSchema = new Schema<GateDocRecord>(
     docId: { type: String, required: true, unique: true },
     anchorRef: { type: AnchorRefSchema, required: true },
     acceptedRoots: [
-      { groupRef: { type: String, required: true }, role: { type: String, required: true }, _id: false },
+      {
+        groupRef: { type: String, required: true },
+        role: { type: String, required: true },
+        _id: false,
+      },
     ],
     currentEpoch: { type: Number, required: true, default: 0 },
     members: { type: [{ type: String, match: /^\d+$/ }], default: [] },
@@ -62,6 +70,7 @@ const GateDocSchema = new Schema<GateDocRecord>(
       },
     ],
     revokedIdHashes: { type: [String], default: [] },
+    reinstatedAtEpoch: { type: Map, of: Number, default: {} },
     ownerIdentityContract: { type: String, required: false },
   },
   { collection: "gate_docs", minimize: false }

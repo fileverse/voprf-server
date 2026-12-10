@@ -42,6 +42,9 @@ export const GateErrorCode = {
   STALE_GROUP_ROOT: "STALE_GROUP_ROOT",
   COMMITMENT_PINNED: "COMMITMENT_PINNED",
   STALE_EPOCH: "STALE_EPOCH",
+  /** a denylisting /revoke minted before this idHash was reinstated: a replay, not a removal.
+   *  Callers treat it as done (nothing to cut), never as a failure to retry. */
+  REINSTATED_SINCE: "REINSTATED_SINCE",
 
   // 503 — unavailable
   GATE_NOT_READY: "GATE_NOT_READY",
