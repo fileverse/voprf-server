@@ -205,9 +205,12 @@ export const assertRevokeAuthorized = async (
   docId: string,
   anchorRef: GateAnchorRef,
   scope: RevokeCallScope
-): Promise<string> => {
+): Promise<"ADMIN" | "REVOKE"> => {
   const parsed = await parseSelfAudiencedUcan(token);
-  if (!(await holdsCapability(token, parsed, docId, "ADMIN"))) {
+  const capability = (await holdsCapability(token, parsed, docId, "ADMIN"))
+    ? "ADMIN"
+    : "REVOKE";
+  if (capability === "REVOKE") {
     if (!(await holdsCapability(token, parsed, docId, "REVOKE"))) {
       return throwError({ code: 403, message: GateErrorCode.MISSING_CAPABILITY });
     }
@@ -219,10 +222,10 @@ export const assertRevokeAuthorized = async (
   const actorAddress = extractActorAddress(facts);
   if (!actorAddress) {
     await assertIssuerIsOnChainOwner(issuerDid, anchorRef, GateErrorCode.NOT_DOC_OWNER);
-    return issuerDid;
+  } else {
+    await assertIssuerIsPortalCollaborator(issuerDid, anchorRef, actorAddress, GateErrorCode.NOT_DOC_OWNER);
   }
-  await assertIssuerIsPortalCollaborator(issuerDid, anchorRef, actorAddress, GateErrorCode.NOT_DOC_OWNER);
-  return issuerDid;
+  return capability;
 };
 
 /**
