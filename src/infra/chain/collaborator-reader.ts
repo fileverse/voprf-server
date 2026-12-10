@@ -1,0 +1,80 @@
+import { getAddress, isAddress, zeroAddress, type Hex } from "viem";
+import { config } from "../../config";
+import { configuredChainId, getPublicClient } from "./viem-client";
+import { logger } from "../../logger";
+import { throwError } from "../error-handler";
+import { GateErrorCode } from "../gate-errors";
+import type { GateAnchorRef } from "../database/models";
+import { COLLABORATOR_ABI, COLLABORATOR_FACTORY_ABI } from "./collaborator-abi";
+
+export interface DidHolder {
+  member: Hex;
+  agent: Hex;
+  active: boolean;
+}
+
+// A Portal gets at most one proxy and it never changes, so a found proxy is kept.
+const proxies = new Map<string, Hex>();
+
+let loggedInvalidFactory = false;
+
+const factoryAddress = (): Hex | null => {
+  const factory = config.COLLABORATOR_FACTORY_ADDRESS;
+  if (!factory) return null;
+  if (!isAddress(factory)) {
+    if (!loggedInvalidFactory) {
+      loggedInvalidFactory = true;
+      logger.error("COLLABORATOR_FACTORY_ADDRESS is set but is not a valid address; Collaborator mode stays off");
+    }
+    return null;
+  }
+  if (factory.toLowerCase() === zeroAddress) return null;
+  return getAddress(factory);
+};
+
+/** The Portal's Collaborator proxy, or null for a Portal on today's path. */
+export const readCollaboratorProxy = async (anchorRef: GateAnchorRef): Promise<Hex | null> => {
+  const factory = factoryAddress();
+  if (!factory) return null;
+  if (anchorRef.chainId !== configuredChainId) {
+    throwError({ code: 400, message: GateErrorCode.CHAIN_ID_MISMATCH });
+  }
+  const portal = getAddress(anchorRef.portalAddress);
+  const known = proxies.get(portal);
+  if (known) return known;
+  const proxy = await getPublicClient().readContract({
+    address: factory,
+    abi: COLLABORATOR_FACTORY_ABI,
+    functionName: "proxyOf",
+    args: [portal],
+  });
+  if (proxy === zeroAddress) return null;
+  proxies.set(portal, proxy);
+  return proxy;
+};
+
+export const readResolveDid = async (proxy: Hex, did: string): Promise<DidHolder> => {
+  const [member, agent, active] = await getPublicClient().readContract({
+    address: proxy,
+    abi: COLLABORATOR_ABI,
+    functionName: "resolveDid",
+    args: [did],
+  });
+  return { member, agent, active };
+};
+
+export const readCanAdmin = (proxy: Hex, fileId: number, did: string): Promise<boolean> =>
+  getPublicClient().readContract({
+    address: proxy,
+    abi: COLLABORATOR_ABI,
+    functionName: "canAdmin",
+    args: [BigInt(fileId), did],
+  });
+
+export const readCanPublish = (proxy: Hex, fileId: number, signer: Hex): Promise<boolean> =>
+  getPublicClient().readContract({
+    address: proxy,
+    abi: COLLABORATOR_ABI,
+    functionName: "canPublish",
+    args: [BigInt(fileId), signer],
+  });

@@ -34,7 +34,7 @@ describe("POST /gate/revoke outcomes", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     gate.getGateDoc.mockResolvedValue({ anchorRef: {} });
-    gate.assertRevokeAuthorized.mockResolvedValue("REVOKE");
+    gate.assertRevokeAuthorized.mockResolvedValue({ capability: "REVOKE", proxy: null });
   });
 
   it("answers 409 REINSTATED_SINCE for a replay after a re-invite", async () => {
@@ -50,7 +50,7 @@ describe("POST /gate/revoke outcomes", () => {
   });
 
   it("still answers 409 STALE_EPOCH for a backwards owner removal", async () => {
-    gate.assertRevokeAuthorized.mockResolvedValue("ADMIN");
+    gate.assertRevokeAuthorized.mockResolvedValue({ capability: "ADMIN", proxy: null });
     gate.revokeGateMember.mockResolvedValue({ kind: "stale-epoch" });
     await expect(handle(request(), response)).rejects.toMatchObject({
       code: 409,
@@ -59,7 +59,7 @@ describe("POST /gate/revoke outcomes", () => {
   });
 
   it("passes the verified owner capability and returns the evicted handles", async () => {
-    gate.assertRevokeAuthorized.mockResolvedValue("ADMIN");
+    gate.assertRevokeAuthorized.mockResolvedValue({ capability: "ADMIN", proxy: null });
     gate.revokeGateMember.mockResolvedValue({
       kind: "ok",
       wasEdit: true,

@@ -35,8 +35,8 @@ async function relabelMember(req: Request, res: Response): Promise<void> {
   const doc = await getGateDoc(docId);
   if (!doc) return throwError({ code: 404, message: GateErrorCode.DOC_NOT_REGISTERED });
 
-  await assertCollaboratorAuthorized(ownerUcan, docId, doc.anchorRef);
-  await assertDocOwnerIdentity(identityUcan, doc);
+  const collaboratorProxy = await assertCollaboratorAuthorized(ownerUcan, docId, doc.anchorRef);
+  await assertDocOwnerIdentity(identityUcan, doc, collaboratorProxy);
 
   const outcome = await relabelMemberRole(docId, idHash, newRole);
   if (outcome.kind === "unknown-doc") return throwError({ code: 404, message: GateErrorCode.DOC_NOT_REGISTERED });

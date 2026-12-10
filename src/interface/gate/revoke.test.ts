@@ -38,6 +38,7 @@ describe("gate revoke", () => {
     vi.resetAllMocks();
     gate.getGateDoc.mockResolvedValue(gateDoc(0));
     gate.updateOne.mockResolvedValue({ matchedCount: 1 });
+    gate.assertRevokeAuthorized.mockResolvedValue({ capability: "ADMIN", proxy: null });
   });
 
   it("removes access at epoch zero without advancing the gate", async () => {
