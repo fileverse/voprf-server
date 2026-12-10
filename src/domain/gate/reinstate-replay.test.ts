@@ -38,9 +38,37 @@ describe("reinstate records its epoch and a denylisting revoke at or below it is
     );
   });
 
-  it("refuses a denylisting revoke for an idHash reinstated at the same epoch, as reinstated-since, without touching the doc", async () => {
+  it.each([0, 5])("lets the owner remove an enrolled member at the re-invite epoch %i", async (epoch) => {
+    findOneLean.mockResolvedValue(
+      doc({
+        currentEpoch: epoch,
+        reinstatedAtEpoch: { h1: epoch },
+        members: ["123"],
+        bindings: [{ idHash: "h1", commitment: "123", role: "view" }],
+      })
+    );
+    expect(await revokeGateMember("doc-1", "h1", epoch, true, "ADMIN")).toEqual({
+      kind: "ok",
+      wasEdit: false,
+      commitment: "123",
+    });
+    expect(updateOne).toHaveBeenCalledWith(
+      {
+        docId: "doc-1",
+        currentEpoch: { $lte: epoch },
+        bindings: { $elemMatch: { idHash: "h1", commitment: "123" } },
+      },
+      {
+        $set: { currentEpoch: epoch },
+        $pull: { members: "123", bindings: { commitment: "123" } },
+        $addToSet: { revokedIdHashes: "h1" },
+      }
+    );
+  });
+
+  it("refuses a denylisting worker revoke at the re-invite epoch without touching the doc", async () => {
     findOneLean.mockResolvedValue(doc({ reinstatedAtEpoch: { h1: 5 } }));
-    expect(await revokeGateMember("doc-1", "h1", 5, true)).toEqual({
+    expect(await revokeGateMember("doc-1", "h1", 5, true, "REVOKE")).toEqual({
       kind: "reinstated-since",
       reinstatedAtEpoch: 5,
     });

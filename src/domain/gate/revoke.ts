@@ -34,26 +34,22 @@ export const revokeGateMember = async (
   docId: string,
   idHash: string,
   targetEpoch: number,
-  addToDenylist: boolean = true
+  addToDenylist: boolean = true,
+  capability: "ADMIN" | "REVOKE" = "REVOKE"
 ): Promise<RevokeOutcome> => {
+  // Only stored worker revokes use the epoch as a re-invite replay guard.
+  // The owner's session can make a new removal at the same epoch.
+  const checkReinstate = addToDenylist && capability !== "ADMIN";
   for (let attempt = 0; attempt < 5; attempt += 1) {
     const doc = await getGateDoc(docId);
     if (!doc) return { kind: "unknown-doc" };
     if (targetEpoch < doc.currentEpoch)
       return { kind: "stale-epoch", currentEpoch: doc.currentEpoch };
-    // A denylisting revoke minted before this idHash was reinstated is a replay, not a
-    // removal: the re-invite made no epoch move, so the forward-only check alone would
-    // let it through at the same epoch and evict the re-invited member. Equal-epoch
-    // revokes stay allowed in general (a composed cut makes several at one epoch).
-    // Its own outcome, not stale-epoch: a caller re-running a revoke it lost the
-    // answer to must read this as "nothing to cut", never as a failure to retry.
-    const reinstatedAt = reinstatedEpochOf(doc, idHash);
-    if (
-      addToDenylist &&
-      reinstatedAt !== undefined &&
-      targetEpoch <= reinstatedAt
-    )
-      return { kind: "reinstated-since", reinstatedAtEpoch: reinstatedAt };
+    if (checkReinstate) {
+      const reinstatedAt = reinstatedEpochOf(doc, idHash);
+      if (reinstatedAt !== undefined && targetEpoch <= reinstatedAt)
+        return { kind: "reinstated-since", reinstatedAtEpoch: reinstatedAt };
+    }
 
     const binding = doc.bindings.find((b) => b.idHash === idHash);
     const wasEdit = binding?.role === "edit";
@@ -87,10 +83,9 @@ export const revokeGateMember = async (
     // Covers the never-enrolled-then-removed case: a binding may be absent, but the
     // epoch $set still runs, so the $addToSet lands on the same atomic update.
     // addToDenylist=false is the mechanical epoch-bump (changeTier ghost-revoke).
-    if (addToDenylist) {
-      update.$addToSet = { revokedIdHashes: idHash };
-      // Pin the reinstate record too: a /reinstate that lands between the read and this
-      // write must make the filter miss, so the re-read above refuses the pair.
+    if (addToDenylist) update.$addToSet = { revokedIdHashes: idHash };
+    if (checkReinstate) {
+      // Pin the reinstate record so a concurrent re-invite still blocks a worker replay.
       const key = `reinstatedAtEpoch.${idHash}`;
       filter.$or = [
         { [key]: { $exists: false } },
