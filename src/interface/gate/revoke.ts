@@ -1,5 +1,5 @@
 // POST /gate/revoke — owner-asserted forward-only epoch advance + member removal.
-// epoch ≥ 1 (400, via Joi) is checked before the stale-epoch (409) test.
+// Epoch 0 is valid for removal before publishing the next epoch. Stale epochs still return 409.
 // Accepts the owner's session tokens (gate/ADMIN + session identity proof) and, since
 // TEC-3404 P2, the op-scoped pair a share intent staged for the collab server's worker
 // (gate/REVOKE + op-bound identity proof), both bound to this exact body.
@@ -22,11 +22,7 @@ export const revokeValidation = {
     idHash: idHashField(),
     ownerUcan: Joi.string().required(),
     identityUcan: Joi.string(),
-    epoch: Joi.number()
-      .integer()
-      .min(1)
-      .max(Number.MAX_SAFE_INTEGER)
-      .required(),
+    epoch: Joi.number().integer().min(0).max(Number.MAX_SAFE_INTEGER).required(),
     addToDenylist: Joi.boolean().optional(),
   }),
 };
