@@ -10,6 +10,8 @@ export { revokeGateMember } from "./revoke";
 export type { RevokeOutcome } from "./revoke";
 export { reinstateGateMember } from "./reinstate";
 export type { ReinstateOutcome } from "./reinstate";
+export { unenrollGateMember } from "./unenroll";
+export type { UnenrollOutcome } from "./unenroll";
 export { relabelMemberRole, relabelMembersRole } from "./relabel";
 export type { RelabelOutcome, RelabelBulkOutcome } from "./relabel";
 export { computeGroupRoot } from "./group";
@@ -48,13 +50,14 @@ export {
   assertOwnerAuthorized,
   assertCollaboratorAuthorized,
   assertRevokeAuthorized,
+  assertUnenrollAuthorized,
   assertDocOwnerIdentity,
   assertIssuerIsPortalCollaborator,
   assertIssuerIsOnChainOwner,
   assertIssuerIsOnChainPortalOwner,
   assertGroupOwnerAuthorized,
 } from "./owner-auth";
-export type { GateAbilitySegment, ValidatedGateUcan, RevokeCallScope } from "./owner-auth";
+export type { GateAbilitySegment, ValidatedGateUcan, RevokeCallScope, UnenrollCallScope } from "./owner-auth";
 export { validateVoucherClaims, validateGroupVoucherClaims, bindsToAttestedIdentifier } from "./enroll-verification";
 export type { VoucherClaims } from "./enroll-verification";
 export { deriveEditHandle, verifyEditSignatureAndDeriveCommitment } from "./edit-signature";

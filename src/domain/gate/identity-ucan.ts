@@ -16,16 +16,20 @@ import { getGateSigningDid } from "../../infra/gate-keys";
  * the proof to that one call: a route that does not expect an op refuses a token carrying
  * one, and /revoke accepts it only when every field equals the request body.
  */
-export interface IdentityUcanOp {
-  docId: string;
-  idHash: string;
-  epoch: number;
-}
+export type IdentityUcanOp =
+  /** a /revoke, pinned to its target epoch */
+  | { docId: string; idHash: string; epoch: number; call?: undefined }
+  /** an /unenroll (a pending grant whose anchor failed): no epoch, the call moves none */
+  | { docId: string; idHash: string; call: "unenroll" };
 
+// A proof minted for a revoke names no `call`; one minted for an unenroll names it.
+// Neither matches the other's route, so a stored pair is good for exactly one call.
 const opMatches = (fact: unknown, expected: IdentityUcanOp): boolean => {
   if (typeof fact !== "object" || fact === null) return false;
   const op = fact as Record<string, unknown>;
-  return op.docId === expected.docId && op.idHash === expected.idHash && op.epoch === expected.epoch;
+  if (op.docId !== expected.docId || op.idHash !== expected.idHash) return false;
+  if (expected.call === "unenroll") return op.call === "unenroll";
+  return op.call === undefined && op.epoch === expected.epoch;
 };
 
 export const verifyIdentityUcan = async (
