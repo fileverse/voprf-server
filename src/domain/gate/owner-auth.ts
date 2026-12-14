@@ -231,17 +231,25 @@ export const assertRevokeAuthorized = async (
 /** The body of one /unenroll, as the op-scoped token's facts must restate it. */
 export interface UnenrollCallScope {
   idHash: string;
+  /** the idHash's reinstate sequence the pair was signed for (see domain/gate/unenroll.ts) */
+  reinstateSeq: number;
 }
 
 const factsBindUnenroll = (facts: Record<string, unknown>[], scope: UnenrollCallScope): boolean =>
-  facts.some((fact) => fact.call === "unenroll" && fact.idHash === scope.idHash);
+  facts.some(
+    (fact) =>
+      fact.call === "unenroll" &&
+      fact.idHash === scope.idHash &&
+      fact.reinstateSeq === scope.reinstateSeq
+  );
 
 /**
  * /unenroll authorization: the same two shapes as /revoke. gate/ADMIN is the owner's
  * session token; gate/UNENROLL is the op-scoped token a share intent stages for the collab
  * server's worker to present when the anchor behind a pending grant fails. Its signed facts
- * (call: "unenroll", idHash) must equal the request body. No epoch in the facts: the call
- * moves none and must still run after a cut moved the gate on.
+ * (call: "unenroll", idHash, reinstateSeq) must equal the request body. No epoch in the
+ * facts: the call moves none and must still run after a cut moved the gate on. The
+ * reinstate sequence is what refuses a replay after the owner re-admitted the member.
  */
 export const assertUnenrollAuthorized = async (
   token: string,

@@ -3,11 +3,14 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const findOneLean = vi.fn();
 const findOne = vi.fn(() => ({ lean: findOneLean }));
 const updateOne = vi.fn();
+const findOneAndUpdateLean = vi.fn();
+const findOneAndUpdate = vi.fn(() => ({ lean: findOneAndUpdateLean }));
 
 vi.mock("../../infra/database/models", () => ({
   GateDoc: {
     findOne: (...a: unknown[]) => findOne(...a),
     updateOne: (...a: unknown[]) => updateOne(...a),
+    findOneAndUpdate: (...a: unknown[]) => findOneAndUpdate(...a),
   },
 }));
 
@@ -29,12 +32,18 @@ describe("reinstate records its epoch and a denylisting revoke at or below it is
     updateOne.mockResolvedValue({ matchedCount: 1 });
   });
 
-  it("reinstate lifts the denylist and records the doc's current epoch for that idHash", async () => {
+  it("reinstate lifts the denylist, records the doc's current epoch for that idHash, and moves its reinstate sequence on", async () => {
     findOneLean.mockResolvedValue(doc({ revokedIdHashes: ["h1"] }));
-    expect(await reinstateGateMember("doc-1", "h1")).toEqual({ kind: "ok" });
-    expect(updateOne).toHaveBeenCalledWith(
+    findOneAndUpdateLean.mockResolvedValue(doc({ reinstateSeq: { h1: 3 } }));
+    expect(await reinstateGateMember("doc-1", "h1")).toEqual({ kind: "ok", reinstateSeq: 3 });
+    expect(findOneAndUpdate).toHaveBeenCalledWith(
       { docId: "doc-1" },
-      { $pull: { revokedIdHashes: "h1" }, $set: { "reinstatedAtEpoch.h1": 5 } }
+      {
+        $pull: { revokedIdHashes: "h1" },
+        $set: { "reinstatedAtEpoch.h1": 5 },
+        $inc: { "reinstateSeq.h1": 1 },
+      },
+      { new: true }
     );
   });
 

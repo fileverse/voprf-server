@@ -19,8 +19,9 @@ import { getGateSigningDid } from "../../infra/gate-keys";
 export type IdentityUcanOp =
   /** a /revoke, pinned to its target epoch */
   | { docId: string; idHash: string; epoch: number; call?: undefined }
-  /** an /unenroll (a pending grant whose anchor failed): no epoch, the call moves none */
-  | { docId: string; idHash: string; call: "unenroll" };
+  /** an /unenroll (a pending grant whose anchor failed): no epoch, the call moves none;
+   *  pinned to the idHash's reinstate sequence instead (a later reinstate refuses it) */
+  | { docId: string; idHash: string; call: "unenroll"; reinstateSeq: number };
 
 // A proof minted for a revoke names no `call`; one minted for an unenroll names it.
 // Neither matches the other's route, so a stored pair is good for exactly one call.
@@ -28,7 +29,8 @@ const opMatches = (fact: unknown, expected: IdentityUcanOp): boolean => {
   if (typeof fact !== "object" || fact === null) return false;
   const op = fact as Record<string, unknown>;
   if (op.docId !== expected.docId || op.idHash !== expected.idHash) return false;
-  if (expected.call === "unenroll") return op.call === "unenroll";
+  if (expected.call === "unenroll")
+    return op.call === "unenroll" && op.reinstateSeq === expected.reinstateSeq;
   return op.call === undefined && op.epoch === expected.epoch;
 };
 
