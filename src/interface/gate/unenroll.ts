@@ -24,7 +24,7 @@ export const unenrollValidation = {
     idHash: idHashField(),
     ownerUcan: Joi.string().required(),
     identityUcan: Joi.string(),
-    reinstateSeq: Joi.number().integer().min(0).required(),
+    reinstateSeq: Joi.number().integer().min(0).max(Number.MAX_SAFE_INTEGER).required(),
   }),
 };
 

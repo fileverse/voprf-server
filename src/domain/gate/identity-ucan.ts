@@ -8,6 +8,7 @@
 import * as ucans from "@ucans/ucans";
 import { getIdentitySigningDid } from "../../infra/chain/identity-reader";
 import { getGateSigningDid } from "../../infra/gate-keys";
+import { withinUnenrollLifetime } from "./unenroll-lifetime";
 
 /**
  * One gate operation an identity proof may be bound to (TEC-3404 P2). The owner's device
@@ -56,6 +57,9 @@ export const verifyIdentityUcan = async (
     // Carries an op but this route expects none → refused. Carries an op that differs from
     // the body → refused. No op fact → the session-scoped proof, accepted as before.
     if (fact.op !== undefined && (!expectedOp || !opMatches(fact.op, expectedOp))) return null;
+    // An unenroll-bound proof lives a day at most, as its owner token does.
+    if (fact.op !== undefined && expectedOp?.call === "unenroll" && !withinUnenrollLifetime(parsed.payload))
+      return null;
 
     // The on-chain read is the anchor — the token must be rooted at the identity module's
     // signingDid, so a caller cannot claim an identity contract they do not control.

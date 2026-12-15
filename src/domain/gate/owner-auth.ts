@@ -8,6 +8,7 @@
 // variant /revoke accepts from the collab server's worker (TEC-3404 P2): its signed facts
 // name the one call it is good for, and the body must equal them.
 import * as ucans from "@ucans/ucans";
+import { withinUnenrollLifetime } from "./unenroll-lifetime";
 import {
   readOnChainOwnerDid,
   readOnChainPortalOwnerDid,
@@ -264,6 +265,10 @@ export const assertUnenrollAuthorized = async (
   if (capability === "UNENROLL") {
     if (!(await holdsCapability(token, parsed, docId, "UNENROLL"))) {
       return throwError({ code: 403, message: GateErrorCode.MISSING_CAPABILITY });
+    }
+    // An op-scoped unenroll pair lives a day at most (unenroll-lifetime.ts).
+    if (!withinUnenrollLifetime(parsed.payload)) {
+      return throwError({ code: 403, message: GateErrorCode.OP_SCOPE_MISMATCH });
     }
     if (!factsBindUnenroll(toValidated(parsed).facts, scope)) {
       return throwError({ code: 403, message: GateErrorCode.OP_SCOPE_MISMATCH });
