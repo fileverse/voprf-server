@@ -10,13 +10,19 @@ export const COLLABORATOR_FACTORY_ABI = [
 
 export const COLLABORATOR_ABI = [
   {
-    inputs: [{ internalType: "string", name: "did", type: "string" }],
-    name: "resolveDid",
+    inputs: [{ internalType: "uint256", name: "fileId", type: "uint256" }],
+    name: "creatorOf",
     outputs: [
       { internalType: "address", name: "member", type: "address" },
       { internalType: "address", name: "agent", type: "address" },
-      { internalType: "bool", name: "active", type: "bool" },
     ],
+    stateMutability: "view",
+    type: "function",
+  },
+  {
+    inputs: [{ internalType: "address", name: "memberOrAgent", type: "address" }],
+    name: "didOf",
+    outputs: [{ internalType: "string", name: "", type: "string" }],
     stateMutability: "view",
     type: "function",
   },

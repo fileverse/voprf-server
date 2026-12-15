@@ -5,12 +5,14 @@ import type { GateDocRecord } from "../../infra/database/models";
 const readCollaboratorProxy = vi.fn();
 const readCanAdmin = vi.fn();
 const readCanPublish = vi.fn();
-const readResolveDid = vi.fn();
+const readCreatorOf = vi.fn();
+const readDidOf = vi.fn();
 vi.mock("../../infra/chain/collaborator-reader", () => ({
   readCollaboratorProxy: (...a: unknown[]) => readCollaboratorProxy(...a),
   readCanAdmin: (...a: unknown[]) => readCanAdmin(...a),
   readCanPublish: (...a: unknown[]) => readCanPublish(...a),
-  readResolveDid: (...a: unknown[]) => readResolveDid(...a),
+  readCreatorOf: (...a: unknown[]) => readCreatorOf(...a),
+  readDidOf: (...a: unknown[]) => readDidOf(...a),
 }));
 const readOnChainOwnerDid = vi.fn();
 const readCollaboratorKeyForAddress = vi.fn();
@@ -192,6 +194,12 @@ describe("the publisher lane", () => {
     revokedIdHashes: [],
   });
 
+  // The file's recorded creator and agent, and the DID each address records.
+  const recorded = (creator: { member: string; agent: string }, dids: Record<string, string>) => {
+    readCreatorOf.mockResolvedValue(creator);
+    readDidOf.mockImplementation(async (_proxy: string, address: string) => dids[address] ?? "");
+  };
+
   beforeEach(() => {
     readCollaboratorProxy.mockResolvedValue(PROXY);
     readCanAdmin.mockResolvedValue(false);
@@ -199,7 +207,7 @@ describe("the publisher lane", () => {
 
   it("lets the agent that made the file register only a missing record", async () => {
     const agent = await ucans.EdKeypair.create();
-    readResolveDid.mockResolvedValue({ member: MEMBER, agent: AGENT, active: true });
+    recorded({ member: MEMBER, agent: AGENT }, { [AGENT]: agent.did(), [MEMBER]: "did:key:zCreator" });
     readCanPublish.mockResolvedValue(true);
     const token = await mintAdminToken(agent);
     await expect(assertRegisterAuthorized(token, DOC_ID, ANCHOR, true)).resolves.toEqual({
@@ -218,7 +226,7 @@ describe("the publisher lane", () => {
 
   it("gives the agent that made the file the view share, up to the current epoch only", async () => {
     const agent = await ucans.EdKeypair.create();
-    readResolveDid.mockResolvedValue({ member: MEMBER, agent: AGENT, active: true });
+    recorded({ member: MEMBER, agent: AGENT }, { [AGENT]: agent.did(), [MEMBER]: "did:key:zCreator" });
     readCanPublish.mockResolvedValue(true);
     const token = await mintAdminToken(agent);
     await expect(assertShareAuthorized(token, DOC_ID, doc(2), 2)).resolves.toBe("view");
@@ -227,38 +235,39 @@ describe("the publisher lane", () => {
 
   it("refuses a revoked or paused agent", async () => {
     const agent = await ucans.EdKeypair.create();
-    readResolveDid.mockResolvedValue({ member: MEMBER, agent: AGENT, active: false });
+    recorded({ member: MEMBER, agent: AGENT }, { [AGENT]: agent.did(), [MEMBER]: "did:key:zCreator" });
+    readCanPublish.mockResolvedValue(false);
     await expect(assertShareAuthorized(await mintAdminToken(agent), DOC_ID, doc(2), 2)).rejects.toMatchObject(NOT_OWNER);
-    expect(readCanPublish).not.toHaveBeenCalled();
+    expect(readCanPublish).toHaveBeenCalledWith(PROXY, 7, AGENT);
   });
 
   it("register refuses the lane with ifAbsent when the agent is inactive or can't publish", async () => {
     const agent = await ucans.EdKeypair.create();
     const token = await mintAdminToken(agent);
-    readResolveDid.mockResolvedValue({ member: MEMBER, agent: AGENT, active: false });
-    await expect(assertRegisterAuthorized(token, DOC_ID, ANCHOR, true)).rejects.toMatchObject(NOT_OWNER);
-    expect(readCanPublish).not.toHaveBeenCalled();
-    readResolveDid.mockResolvedValue({ member: MEMBER, agent: AGENT, active: true });
+    recorded({ member: MEMBER, agent: AGENT }, { [AGENT]: agent.did(), [MEMBER]: "did:key:zCreator" });
     readCanPublish.mockResolvedValue(false);
     await expect(assertRegisterAuthorized(token, DOC_ID, ANCHOR, true)).rejects.toMatchObject(NOT_OWNER);
+    expect(readCanPublish).toHaveBeenCalledWith(PROXY, 7, AGENT);
   });
 
   it("share ignores an actor fact naming a valid collaborator", async () => {
     const member = await ucans.EdKeypair.create();
     readCollaboratorKeyForAddress.mockResolvedValue(member.did());
-    readResolveDid.mockResolvedValue({ member: MEMBER, agent: ZERO, active: true });
+    recorded({ member: MEMBER, agent: ZERO }, { [MEMBER]: member.did() });
     readCanPublish.mockResolvedValue(false);
     const token = await mintAdminToken(member, { actorAddress: ACTOR });
     await expect(assertShareAuthorized(token, DOC_ID, doc(2), 2)).rejects.toMatchObject(NOT_OWNER);
+    expect(readCanPublish).toHaveBeenCalledWith(PROXY, 7, MEMBER);
     expect(readCollaboratorKeyForAddress).not.toHaveBeenCalled();
   });
 
   it("refuses a member who didn't create the file", async () => {
     const member = await ucans.EdKeypair.create();
-    readResolveDid.mockResolvedValue({ member: MEMBER, agent: ZERO, active: true });
-    readCanPublish.mockResolvedValue(false);
+    recorded({ member: MEMBER, agent: ZERO }, { [MEMBER]: "did:key:zCreator" });
     await expect(assertShareAuthorized(await mintAdminToken(member), DOC_ID, doc(2), 2)).rejects.toMatchObject(NOT_OWNER);
-    expect(readCanPublish).toHaveBeenCalledWith(PROXY, 7, MEMBER);
+    expect(readDidOf).toHaveBeenCalledWith(PROXY, MEMBER);
+    expect(readDidOf).not.toHaveBeenCalledWith(PROXY, ZERO);
+    expect(readCanPublish).not.toHaveBeenCalled();
   });
 });
 
@@ -289,7 +298,7 @@ describe("register and share without a proxy", () => {
     readCollaboratorKeyForAddress.mockResolvedValue("did:key:zOther");
     await expect(assertRegisterAuthorized(token, DOC_ID, ANCHOR, true)).rejects.toMatchObject(NOT_OWNER);
     expect(readCanAdmin).not.toHaveBeenCalled();
-    expect(readResolveDid).not.toHaveBeenCalled();
+    expect(readCreatorOf).not.toHaveBeenCalled();
   });
 
   it("share keeps today's collaboratorKeys check and gives all three shares", async () => {
@@ -301,7 +310,7 @@ describe("register and share without a proxy", () => {
     readCollaboratorKeyForAddress.mockResolvedValue("did:key:zOther");
     await expect(assertShareAuthorized(token, DOC_ID, doc, 9)).rejects.toMatchObject(NOT_OWNER);
     expect(readCanAdmin).not.toHaveBeenCalled();
-    expect(readResolveDid).not.toHaveBeenCalled();
+    expect(readCreatorOf).not.toHaveBeenCalled();
   });
 });
 

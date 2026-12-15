@@ -12,7 +12,8 @@ vi.mock("../../infra/chain/collaborator-reader", () => ({
   readCollaboratorProxy: (...a: unknown[]) => readCollaboratorProxy(...a),
   readCanAdmin: vi.fn(),
   readCanPublish: vi.fn(),
-  readResolveDid: vi.fn(),
+  readCreatorOf: vi.fn(),
+  readDidOf: vi.fn(),
 }));
 
 const readOnChainOwnerDid = vi.fn();

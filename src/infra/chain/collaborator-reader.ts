@@ -7,12 +7,6 @@ import { GateErrorCode } from "../gate-errors";
 import type { GateAnchorRef } from "../database/models";
 import { COLLABORATOR_ABI, COLLABORATOR_FACTORY_ABI } from "./collaborator-abi";
 
-export interface DidHolder {
-  member: Hex;
-  agent: Hex;
-  active: boolean;
-}
-
 // A Portal gets at most one proxy and it never changes, so a found proxy is kept.
 const proxies = new Map<string, Hex>();
 
@@ -53,15 +47,23 @@ export const readCollaboratorProxy = async (anchorRef: GateAnchorRef): Promise<H
   return proxy;
 };
 
-export const readResolveDid = async (proxy: Hex, did: string): Promise<DidHolder> => {
-  const [member, agent, active] = await getPublicClient().readContract({
+export const readCreatorOf = async (proxy: Hex, fileId: number): Promise<{ member: Hex; agent: Hex }> => {
+  const [member, agent] = await getPublicClient().readContract({
     address: proxy,
     abi: COLLABORATOR_ABI,
-    functionName: "resolveDid",
-    args: [did],
+    functionName: "creatorOf",
+    args: [BigInt(fileId)],
   });
-  return { member, agent, active };
+  return { member, agent };
 };
+
+export const readDidOf = (proxy: Hex, memberOrAgent: Hex): Promise<string> =>
+  getPublicClient().readContract({
+    address: proxy,
+    abi: COLLABORATOR_ABI,
+    functionName: "didOf",
+    args: [memberOrAgent],
+  });
 
 export const readCanAdmin = (proxy: Hex, fileId: number, did: string): Promise<boolean> =>
   getPublicClient().readContract({
