@@ -13,6 +13,8 @@ import challenge from "./challenge";
 import release from "./release";
 import revoke from "./revoke";
 import reinstate from "./reinstate";
+import unenroll from "./unenroll";
+import bindings from "./bindings";
 import relabel from "./relabel";
 import relabelBulk from "./relabel-bulk";
 import groupRegister from "./group-register";
@@ -36,6 +38,8 @@ gateRouter.post("/challenge", asyncHandlerArray(challenge));
 gateRouter.post("/release", asyncHandlerArray(release));
 gateRouter.post("/revoke", asyncHandlerArray(revoke));
 gateRouter.post("/reinstate", asyncHandlerArray(reinstate));
+gateRouter.post("/unenroll", asyncHandlerArray(unenroll));
+gateRouter.post("/doc/:docId/bindings", asyncHandlerArray(bindings));
 gateRouter.post("/relabel", asyncHandlerArray(relabel));
 gateRouter.post("/relabel-bulk", asyncHandlerArray(relabelBulk));
 
