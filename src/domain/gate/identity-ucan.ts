@@ -8,7 +8,6 @@
 import * as ucans from "@ucans/ucans";
 import { getIdentitySigningDid } from "../../infra/chain/identity-reader";
 import { getGateSigningDid } from "../../infra/gate-keys";
-import { withinUnenrollLifetime } from "./unenroll-lifetime";
 
 /**
  * One gate operation an identity proof may be bound to (TEC-3404 P2). The owner's device
@@ -17,22 +16,16 @@ import { withinUnenrollLifetime } from "./unenroll-lifetime";
  * the proof to that one call: a route that does not expect an op refuses a token carrying
  * one, and /revoke accepts it only when every field equals the request body.
  */
-export type IdentityUcanOp =
-  /** a /revoke, pinned to its target epoch */
-  | { docId: string; idHash: string; epoch: number; call?: undefined }
-  /** an /unenroll (a pending grant whose anchor failed): no epoch, the call moves none;
-   *  pinned to the idHash's reinstate sequence instead (a later reinstate refuses it) */
-  | { docId: string; idHash: string; call: "unenroll"; reinstateSeq: number };
+export interface IdentityUcanOp {
+  docId: string;
+  idHash: string;
+  epoch: number;
+}
 
-// A proof minted for a revoke names no `call`; one minted for an unenroll names it.
-// Neither matches the other's route, so a stored pair is good for exactly one call.
 const opMatches = (fact: unknown, expected: IdentityUcanOp): boolean => {
   if (typeof fact !== "object" || fact === null) return false;
   const op = fact as Record<string, unknown>;
-  if (op.docId !== expected.docId || op.idHash !== expected.idHash) return false;
-  if (expected.call === "unenroll")
-    return op.call === "unenroll" && op.reinstateSeq === expected.reinstateSeq;
-  return op.call === undefined && op.epoch === expected.epoch;
+  return op.docId === expected.docId && op.idHash === expected.idHash && op.epoch === expected.epoch;
 };
 
 export const verifyIdentityUcan = async (
@@ -57,9 +50,6 @@ export const verifyIdentityUcan = async (
     // Carries an op but this route expects none → refused. Carries an op that differs from
     // the body → refused. No op fact → the session-scoped proof, accepted as before.
     if (fact.op !== undefined && (!expectedOp || !opMatches(fact.op, expectedOp))) return null;
-    // An unenroll-bound proof lives a day at most, as its owner token does.
-    if (fact.op !== undefined && expectedOp?.call === "unenroll" && !withinUnenrollLifetime(parsed.payload))
-      return null;
 
     // The on-chain read is the anchor — the token must be rooted at the identity module's
     // signingDid, so a caller cannot claim an identity contract they do not control.

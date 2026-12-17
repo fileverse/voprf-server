@@ -38,8 +38,7 @@ async function reinstateMember(req: Request, res: Response): Promise<void> {
   const outcome = await reinstateGateMember(docId, idHash);
   if (outcome.kind === "unknown-doc")
     return throwError({ code: 404, message: GateErrorCode.DOC_NOT_REGISTERED });
-  // The caller signs this into the /unenroll pair it stages for a pending grant.
-  res.json({ reinstateSeq: outcome.reinstateSeq });
+  res.status(204).end();
 }
 
 export default [
