@@ -8,7 +8,6 @@
 // variant /revoke accepts from the collab server's worker (TEC-3404 P2): its signed facts
 // name the one call it is good for, and the body must equal them.
 import * as ucans from "@ucans/ucans";
-import { withinUnenrollLifetime } from "./unenroll-lifetime";
 import {
   readOnChainOwnerDid,
   readOnChainPortalOwnerDid,
@@ -19,7 +18,7 @@ import { GateErrorCode } from "../../infra/gate-errors";
 import type { GateAnchorRef, GateDocRecord } from "../../infra/database/models";
 import { verifyIdentityUcan, type IdentityUcanOp } from "./identity-ucan";
 
-export type GateAbilitySegment = "ADMIN" | "INVITE" | "REVOKE" | "UNENROLL";
+export type GateAbilitySegment = "ADMIN" | "INVITE" | "REVOKE";
 
 export interface ValidatedGateUcan {
   issuerDid: string;
@@ -216,61 +215,6 @@ export const assertRevokeAuthorized = async (
       return throwError({ code: 403, message: GateErrorCode.MISSING_CAPABILITY });
     }
     if (!factsBindRevoke(toValidated(parsed).facts, scope)) {
-      return throwError({ code: 403, message: GateErrorCode.OP_SCOPE_MISMATCH });
-    }
-  }
-  const { issuerDid, facts } = toValidated(parsed);
-  const actorAddress = extractActorAddress(facts);
-  if (!actorAddress) {
-    await assertIssuerIsOnChainOwner(issuerDid, anchorRef, GateErrorCode.NOT_DOC_OWNER);
-  } else {
-    await assertIssuerIsPortalCollaborator(issuerDid, anchorRef, actorAddress, GateErrorCode.NOT_DOC_OWNER);
-  }
-  return capability;
-};
-
-/** The body of one /unenroll, as the op-scoped token's facts must restate it. */
-export interface UnenrollCallScope {
-  idHash: string;
-  /** the idHash's reinstate sequence the pair was signed for (see domain/gate/unenroll.ts) */
-  reinstateSeq: number;
-}
-
-const factsBindUnenroll = (facts: Record<string, unknown>[], scope: UnenrollCallScope): boolean =>
-  facts.some(
-    (fact) =>
-      fact.call === "unenroll" &&
-      fact.idHash === scope.idHash &&
-      fact.reinstateSeq === scope.reinstateSeq
-  );
-
-/**
- * /unenroll authorization: the same two shapes as /revoke. gate/ADMIN is the owner's
- * session token; gate/UNENROLL is the op-scoped token a share intent stages for the collab
- * server's worker to present when the anchor behind a pending grant fails. Its signed facts
- * (call: "unenroll", idHash, reinstateSeq) must equal the request body. No epoch in the
- * facts: the call moves none and must still run after a cut moved the gate on. The
- * reinstate sequence is what refuses a replay after the owner re-admitted the member.
- */
-export const assertUnenrollAuthorized = async (
-  token: string,
-  docId: string,
-  anchorRef: GateAnchorRef,
-  scope: UnenrollCallScope
-): Promise<"ADMIN" | "UNENROLL"> => {
-  const parsed = await parseSelfAudiencedUcan(token);
-  const capability = (await holdsCapability(token, parsed, docId, "ADMIN"))
-    ? "ADMIN"
-    : "UNENROLL";
-  if (capability === "UNENROLL") {
-    if (!(await holdsCapability(token, parsed, docId, "UNENROLL"))) {
-      return throwError({ code: 403, message: GateErrorCode.MISSING_CAPABILITY });
-    }
-    // An op-scoped unenroll pair lives a day at most (unenroll-lifetime.ts).
-    if (!withinUnenrollLifetime(parsed.payload)) {
-      return throwError({ code: 403, message: GateErrorCode.OP_SCOPE_MISMATCH });
-    }
-    if (!factsBindUnenroll(toValidated(parsed).facts, scope)) {
       return throwError({ code: 403, message: GateErrorCode.OP_SCOPE_MISMATCH });
     }
   }

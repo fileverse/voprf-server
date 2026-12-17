@@ -33,10 +33,6 @@ export interface GateDocRecord {
    *  /revoke for that idHash at or below this epoch is refused: it is a pair minted
    *  before the re-invite (a replay), not a new removal. Plain object under lean(). */
   reinstatedAtEpoch?: Record<string, number>;
-  /** idHash → how many times /reinstate has lifted it. An /unenroll pair is signed for
-   *  one value; a later reinstate (the owner's Retry re-admitting the member) moves it
-   *  on and the stored pair is refused. Plain object under lean(). */
-  reinstateSeq?: Record<string, number>;
   /** lowercase 0x identity-module address of the doc CREATOR, captured immutably at first
    *  register. When set, doc-scoped owner-ops additionally require a matching identity UCAN
    *  (assertDocOwnerIdentity); absent ⇒ legacy doc, collaborator-auth only. */
@@ -75,7 +71,6 @@ const GateDocSchema = new Schema<GateDocRecord>(
     ],
     revokedIdHashes: { type: [String], default: [] },
     reinstatedAtEpoch: { type: Map, of: Number, default: {} },
-    reinstateSeq: { type: Map, of: Number, default: {} },
     ownerIdentityContract: { type: String, required: false },
   },
   { collection: "gate_docs", minimize: false }

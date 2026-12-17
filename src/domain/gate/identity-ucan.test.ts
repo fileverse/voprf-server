@@ -25,8 +25,6 @@ async function mintIdentityUcan(args: {
   addressInFacts: string;
   addressInCap: string;
   op?: unknown;
-  lifetime?: number;
-  notBefore?: number;
 }): Promise<string> {
   const built = await ucans.build({
     issuer: args.issuer,
@@ -38,8 +36,7 @@ async function mintIdentityUcan(args: {
       },
     ],
     facts: [{ identityContractAddress: args.addressInFacts, ...(args.op !== undefined ? { op: args.op } : {}) }],
-    lifetimeInSeconds: args.lifetime ?? 300,
-    ...(args.notBefore !== undefined ? { notBefore: args.notBefore } : {}),
+    lifetimeInSeconds: 300,
   });
   return ucans.encode(built);
 }
@@ -154,19 +151,6 @@ describe("verifyIdentityUcan", () => {
   // collab server's worker. The signed `op` fact pins it to that call.
   describe("op-bound proof", () => {
     const OP = { docId: "doc-1", idHash: "idhash-1", epoch: 4 };
-
-    it("an unenroll proof is accepted for a day and refused for a week or with no start time", async () => {
-      const idKey = await ucans.EdKeypair.create();
-      getIdentitySigningDid.mockResolvedValue(idKey.did());
-      const op = { docId: "doc-1", idHash: "idhash-1", call: "unenroll" as const, reinstateSeq: 2 };
-      const nbf = Math.floor(Date.now() / 1000) - 60;
-      const base = { issuer: idKey, audience: GATE_DID, addressInFacts: IDENTITY_CONTRACT, addressInCap: IDENTITY_CONTRACT, op };
-      expect(await verifyIdentityUcan(await mintIdentityUcan({ ...base, lifetime: 24 * 3600, notBefore: nbf }), op)).toEqual({
-        identityContractAddress: IDENTITY_CONTRACT.toLowerCase(),
-      });
-      expect(await verifyIdentityUcan(await mintIdentityUcan({ ...base, lifetime: 7 * 24 * 3600, notBefore: nbf }), op)).toBeNull();
-      expect(await verifyIdentityUcan(await mintIdentityUcan({ ...base, lifetime: 3600 }), op)).toBeNull();
-    });
 
     it("is accepted when the route expects the same op", async () => {
       const idKey = await ucans.EdKeypair.create();

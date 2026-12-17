@@ -15,7 +15,7 @@ vi.mock("../../infra/chain/portal-reader", () => ({
   readCollaboratorKeyForAddress: (...a: unknown[]) => readCollaboratorKeyForAddress(...a),
 }));
 
-import { assertDocOwnerIdentity, assertRevokeAuthorized, assertUnenrollAuthorized } from "./owner-auth";
+import { assertDocOwnerIdentity, assertRevokeAuthorized } from "./owner-auth";
 import { GateErrorCode } from "../../infra/gate-errors";
 
 const OWNER_CONTRACT = "0xabc0000000000000000000000000000000000001";
@@ -79,55 +79,6 @@ describe("assertDocOwnerIdentity", () => {
 
 // TEC-3404 P2: /revoke takes the owner's session token (gate/ADMIN) or the op-scoped token a
 // share intent staged for the collab server's worker (gate/REVOKE, facts = the body).
-describe("assertUnenrollAuthorized: the op-scoped pair lives a day at most", () => {
-  const DOC_ID = "doc-1";
-  const ANCHOR = { chainId: 100, portalAddress: "0xportal", fileId: 7 };
-  const ACTOR = "0xactor000000000000000000000000000000000001";
-  const SCOPE = { idHash: "idhash-1", reinstateSeq: 2 };
-  const now = () => Math.floor(Date.now() / 1000);
-  const mint = async (issuer: ucans.EdKeypair, opts: { notBefore?: number; lifetime: number }) =>
-    ucans.encode(
-      await ucans.build({
-        issuer,
-        audience: issuer.did(),
-        capabilities: [{ with: { scheme: "gate", hierPart: DOC_ID }, can: { namespace: "gate", segments: ["UNENROLL"] } }],
-        facts: [{ actorAddress: ACTOR, call: "unenroll", ...SCOPE }],
-        lifetimeInSeconds: opts.lifetime,
-        ...(opts.notBefore !== undefined ? { notBefore: opts.notBefore } : {}),
-      })
-    );
-
-  beforeEach(() => vi.clearAllMocks());
-
-  it("accepts a pair minted for a day", async () => {
-    const owner = await ucans.EdKeypair.create();
-    readCollaboratorKeyForAddress.mockResolvedValue(owner.did());
-    const token = await mint(owner, { notBefore: now() - 60, lifetime: 24 * 3600 });
-    await expect(assertUnenrollAuthorized(token, DOC_ID, ANCHOR, SCOPE)).resolves.toBe("UNENROLL");
-  });
-
-  it("refuses a pair minted for seven days, and one with no start time", async () => {
-    const owner = await ucans.EdKeypair.create();
-    readCollaboratorKeyForAddress.mockResolvedValue(owner.did());
-    const week = await mint(owner, { notBefore: now() - 60, lifetime: 7 * 24 * 3600 });
-    await expect(assertUnenrollAuthorized(week, DOC_ID, ANCHOR, SCOPE)).rejects.toMatchObject({
-      code: 403,
-      message: GateErrorCode.OP_SCOPE_MISMATCH,
-    });
-    const open = await mint(owner, { lifetime: 3600 });
-    await expect(assertUnenrollAuthorized(open, DOC_ID, ANCHOR, SCOPE)).rejects.toMatchObject({ code: 403 });
-  });
-
-  it("refuses a pair whose facts name another reinstate sequence", async () => {
-    const owner = await ucans.EdKeypair.create();
-    readCollaboratorKeyForAddress.mockResolvedValue(owner.did());
-    const token = await mint(owner, { notBefore: now() - 60, lifetime: 3600 });
-    await expect(
-      assertUnenrollAuthorized(token, DOC_ID, ANCHOR, { ...SCOPE, reinstateSeq: 3 })
-    ).rejects.toMatchObject({ code: 403, message: GateErrorCode.OP_SCOPE_MISMATCH });
-  });
-});
-
 describe("assertRevokeAuthorized", () => {
   const DOC_ID = "doc-1";
   const ANCHOR = { chainId: 100, portalAddress: "0xportal", fileId: 7 };
