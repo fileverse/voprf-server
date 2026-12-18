@@ -14,9 +14,11 @@ vi.mock("../../infra/database/models", () => ({ GateDoc: { updateOne: gate.updat
 vi.mock("../../domain/gate", async () => ({
   ...gate,
   ...(await vi.importActual<typeof import("../../domain/gate/revoke")>("../../domain/gate/revoke")),
+  ...(await vi.importActual<typeof import("../../domain/gate/edit-signature")>("../../domain/gate/edit-signature")),
 }));
 
 import revoke from "./revoke";
+import { deriveAgentEditHandle, deriveEditHandle } from "../../domain/gate/edit-signature";
 
 describe("gate revoke", () => {
   const docId = "doc-1";
@@ -38,6 +40,7 @@ describe("gate revoke", () => {
     vi.resetAllMocks();
     gate.getGateDoc.mockResolvedValue(gateDoc(0));
     gate.updateOne.mockResolvedValue({ matchedCount: 1 });
+    gate.assertRevokeAuthorized.mockResolvedValue({ capability: "ADMIN", proxy: null });
   });
 
   it("removes access at epoch zero without advancing the gate", async () => {
@@ -51,6 +54,19 @@ describe("gate revoke", () => {
       $addToSet: { revokedIdHashes: idHash },
     });
     expect(json).toHaveBeenCalledWith({ evictedHandles: [] });
+  });
+
+  it("evicts an edit member's handle and its agent's handle", async () => {
+    const commitment = "12345";
+    gate.getGateDoc.mockResolvedValue({
+      ...gateDoc(0),
+      members: [commitment],
+      bindings: [{ idHash, commitment, role: "edit" }],
+    });
+    await runRevoke(1);
+    expect(json).toHaveBeenCalledWith({
+      evictedHandles: [deriveEditHandle(commitment, docId), deriveAgentEditHandle(commitment, docId)],
+    });
   });
 
   it("rejects epoch zero once the gate has advanced", async () => {

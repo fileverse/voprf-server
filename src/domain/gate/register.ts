@@ -19,9 +19,8 @@ const sameAnchor = (a: GateAnchorRef, b: GateAnchorRef): boolean =>
  * Register owns ONLY the doc's own role roots (groupRef === docId). Attached-group
  * entries are authored exclusively by /attach and /detach and are carried over on a
  * re-register: a client re-anchor ($set of the doc-own roots) must never silently
- * detach groups — a wiped group root flips /edit-bound unbound and hard-kicks every
- * live group editor mid-session. Foreign entries in the CALLER's list are dropped
- * for the same single-writer reason.
+ * detach groups, since a wiped group root drops every live group editor mid-session.
+ * Foreign entries in the CALLER's list are dropped for the same single-writer reason.
  */
 export const registerGateDoc = async (
   docId: string,

@@ -10,6 +10,8 @@ export const mintEditUcan = async (args: {
   docId: string;
   editHandle: string;
   epoch: number;
+  lifetimeSeconds?: number;
+  agent?: string;
 }): Promise<string | undefined> => {
   const keypair = getGateSigningKeypair();
   const audience = config.COLLAB_SERVER_DID;
@@ -24,8 +26,15 @@ export const mintEditUcan = async (args: {
         can: { namespace: "collab", segments: ["EDIT"] },
       },
     ],
-    facts: [{ docId: args.docId, editHandle: args.editHandle, epoch: args.epoch }],
-    lifetimeInSeconds: 60 * 60 * 24 * 7,
+    facts: [
+      {
+        docId: args.docId,
+        editHandle: args.editHandle,
+        epoch: args.epoch,
+        ...(args.agent ? { agent: args.agent } : {}),
+      },
+    ],
+    lifetimeInSeconds: args.lifetimeSeconds ?? 60 * 60 * 24 * 7,
   });
   return ucans.encode(built);
 };

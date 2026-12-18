@@ -10,6 +10,7 @@ import { GateErrorCode } from "../../infra/gate-errors";
 import {
   assertDocOwnerIdentity,
   assertRevokeAuthorized,
+  deriveAgentEditHandle,
   deriveEditHandle,
   getGateDoc,
   revokeGateMember,
@@ -44,12 +45,12 @@ async function revokeMember(req: Request, res: Response): Promise<void> {
 
   // The gate's default when the flag is absent; the op-scoped facts restate the resolved value.
   const denylist = addToDenylist ?? true;
-  const capability = await assertRevokeAuthorized(ownerUcan, docId, doc.anchorRef, {
+  const { capability, proxy } = await assertRevokeAuthorized(ownerUcan, docId, doc.anchorRef, {
     idHash,
     epoch,
     addToDenylist: denylist,
   });
-  await assertDocOwnerIdentity(identityUcan, doc, { docId, idHash, epoch });
+  await assertDocOwnerIdentity(identityUcan, doc, proxy, { docId, idHash, epoch });
 
   const outcome = await revokeGateMember(docId, idHash, epoch, denylist, capability);
   if (outcome.kind === "unknown-doc")
@@ -71,7 +72,7 @@ async function revokeMember(req: Request, res: Response): Promise<void> {
   }
   const evictedHandles =
     outcome.kind === "ok" && outcome.wasEdit && outcome.commitment
-      ? [deriveEditHandle(outcome.commitment, docId)]
+      ? [deriveEditHandle(outcome.commitment, docId), deriveAgentEditHandle(outcome.commitment, docId)]
       : [];
   res.json({ evictedHandles });
 }

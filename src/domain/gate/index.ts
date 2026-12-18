@@ -45,19 +45,28 @@ export type { AcceptedRootEntry } from "./resolve-roots";
 export * from "./roles";
 export {
   validateGateUcan,
-  assertOwnerAuthorized,
   assertCollaboratorAuthorized,
+  assertRegisterAuthorized,
+  assertShareAuthorized,
   assertRevokeAuthorized,
   assertDocOwnerIdentity,
-  assertIssuerIsPortalCollaborator,
-  assertIssuerIsOnChainOwner,
+  assertVoucherIssuerAuthorized,
   assertIssuerIsOnChainPortalOwner,
   assertGroupOwnerAuthorized,
 } from "./owner-auth";
-export type { GateAbilitySegment, ValidatedGateUcan, RevokeCallScope } from "./owner-auth";
+export type { GateAbilitySegment, ValidatedGateUcan, RevokeCallScope, ShareAccess } from "./owner-auth";
 export { validateVoucherClaims, validateGroupVoucherClaims, bindsToAttestedIdentifier } from "./enroll-verification";
 export type { VoucherClaims } from "./enroll-verification";
-export { deriveEditHandle, verifyEditSignatureAndDeriveCommitment } from "./edit-signature";
+export {
+  deriveEditHandle,
+  deriveAgentEditHandle,
+  roleMessage,
+  agentGrantMessage,
+  verifySignedMessage,
+  verifyEditSignatureAndDeriveCommitment,
+} from "./edit-signature";
 export type { EddsaSignature } from "./edit-signature";
 export { mintEditUcan } from "./mint-edit-ucan";
+export { issueAgentEditToken } from "./agent-edit";
+export type { AgentEditGrant } from "./agent-edit";
 export { listEditAttachedDocIds, listGroupAttachments } from "./attached-docs";

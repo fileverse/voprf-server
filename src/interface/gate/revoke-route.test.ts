@@ -6,6 +6,7 @@ const gate = vi.hoisted(() => ({
   assertDocOwnerIdentity: vi.fn(),
   assertRevokeAuthorized: vi.fn(),
   deriveEditHandle: vi.fn(),
+  deriveAgentEditHandle: vi.fn(),
   getGateDoc: vi.fn(),
   revokeGateMember: vi.fn(),
 }));
@@ -34,7 +35,7 @@ describe("POST /gate/revoke outcomes", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     gate.getGateDoc.mockResolvedValue({ anchorRef: {} });
-    gate.assertRevokeAuthorized.mockResolvedValue("REVOKE");
+    gate.assertRevokeAuthorized.mockResolvedValue({ capability: "REVOKE", proxy: null });
   });
 
   it("answers 409 REINSTATED_SINCE for a replay after a re-invite", async () => {
@@ -50,7 +51,7 @@ describe("POST /gate/revoke outcomes", () => {
   });
 
   it("still answers 409 STALE_EPOCH for a backwards owner removal", async () => {
-    gate.assertRevokeAuthorized.mockResolvedValue("ADMIN");
+    gate.assertRevokeAuthorized.mockResolvedValue({ capability: "ADMIN", proxy: null });
     gate.revokeGateMember.mockResolvedValue({ kind: "stale-epoch" });
     await expect(handle(request(), response)).rejects.toMatchObject({
       code: 409,
@@ -58,18 +59,21 @@ describe("POST /gate/revoke outcomes", () => {
     });
   });
 
-  it("passes the verified owner capability and returns the evicted handles", async () => {
-    gate.assertRevokeAuthorized.mockResolvedValue("ADMIN");
+  it("passes the verified owner capability and returns the member's and its agent's handles", async () => {
+    gate.assertRevokeAuthorized.mockResolvedValue({ capability: "ADMIN", proxy: null });
     gate.revokeGateMember.mockResolvedValue({
       kind: "ok",
       wasEdit: true,
       commitment: "c",
     });
     gate.deriveEditHandle.mockReturnValue("h");
+    gate.deriveAgentEditHandle.mockReturnValue("ah");
     await handle(request(), response);
     expect(gate.revokeGateMember).toHaveBeenCalledWith(
       "doc-1", request().body.idHash, 2, true, "ADMIN"
     );
-    expect(json).toHaveBeenCalledWith({ evictedHandles: ["h"] });
+    expect(gate.deriveEditHandle).toHaveBeenCalledWith("c", "doc-1");
+    expect(gate.deriveAgentEditHandle).toHaveBeenCalledWith("c", "doc-1");
+    expect(json).toHaveBeenCalledWith({ evictedHandles: ["h", "ah"] });
   });
 });

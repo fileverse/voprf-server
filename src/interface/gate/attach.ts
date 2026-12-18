@@ -8,6 +8,7 @@ import {
   assertDocOwnerIdentity,
   attachGroupToDoc,
   detachGroupFromDoc,
+  deriveAgentEditHandle,
   deriveEditHandle,
   getGateDoc,
   getGateGroup,
@@ -38,8 +39,8 @@ async function attachGroup(req: Request, res: Response): Promise<void> {
 
   // Any portal collaborator authorizes the attach (the doc's acceptedRoots is
   // what changes); the owner is a collaborator too.
-  await assertCollaboratorAuthorized(ownerUcan, docId, doc.anchorRef);
-  await assertDocOwnerIdentity(identityUcan, doc);
+  const collaboratorProxy = await assertCollaboratorAuthorized(ownerUcan, docId, doc.anchorRef);
+  await assertDocOwnerIdentity(identityUcan, doc, collaboratorProxy);
 
   const group = await getGateGroup(groupRef);
   if (!group) return throwError({ code: 404, message: GateErrorCode.GROUP_NOT_REGISTERED });
@@ -75,8 +76,8 @@ async function detachGroup(req: Request, res: Response): Promise<void> {
   const doc = await getGateDoc(docId);
   if (!doc) return throwError({ code: 404, message: GateErrorCode.DOC_NOT_REGISTERED });
 
-  await assertCollaboratorAuthorized(ownerUcan, docId, doc.anchorRef);
-  await assertDocOwnerIdentity(identityUcan, doc);
+  const collaboratorProxy = await assertCollaboratorAuthorized(ownerUcan, docId, doc.anchorRef);
+  await assertDocOwnerIdentity(identityUcan, doc, collaboratorProxy);
 
   // Read the pre-mutation role from the doc already in scope to detect a detach-from-edit.
   const detachedRole = doc.acceptedRoots.find((r) => r.groupRef === groupRef)?.role;
@@ -84,7 +85,9 @@ async function detachGroup(req: Request, res: Response): Promise<void> {
   const outcome = await detachGroupFromDoc(docId, groupRef);
   if (outcome.kind === "unknown-doc") return throwError({ code: 404, message: GateErrorCode.DOC_NOT_REGISTERED });
   const group = detachedRole === "edit" ? await getGateGroup(groupRef) : null;
-  const evictedHandles = group ? group.members.map((c) => deriveEditHandle(c, docId)) : [];
+  const evictedHandles = group
+    ? group.members.flatMap((c) => [deriveEditHandle(c, docId), deriveAgentEditHandle(c, docId)])
+    : [];
   res.json({ evictedHandles });
 }
 
