@@ -8,6 +8,7 @@ import {
   assertDocOwnerIdentity,
   attachGroupToDoc,
   detachGroupFromDoc,
+  deriveAgentEditHandle,
   deriveEditHandle,
   getGateDoc,
   getGateGroup,
@@ -84,7 +85,9 @@ async function detachGroup(req: Request, res: Response): Promise<void> {
   const outcome = await detachGroupFromDoc(docId, groupRef);
   if (outcome.kind === "unknown-doc") return throwError({ code: 404, message: GateErrorCode.DOC_NOT_REGISTERED });
   const group = detachedRole === "edit" ? await getGateGroup(groupRef) : null;
-  const evictedHandles = group ? group.members.map((c) => deriveEditHandle(c, docId)) : [];
+  const evictedHandles = group
+    ? group.members.flatMap((c) => [deriveEditHandle(c, docId), deriveAgentEditHandle(c, docId)])
+    : [];
   res.json({ evictedHandles });
 }
 

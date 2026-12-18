@@ -13,7 +13,7 @@ vi.mock("../../logger", () => ({ logger: { error: loggerError } }));
 vi.mock("../../config", () => ({ config: mockConfig }));
 
 import { zeroAddress } from "viem";
-import { readCollaboratorProxy } from "./collaborator-reader";
+import { readAgentOf, readCollaboratorProxy } from "./collaborator-reader";
 import { GateErrorCode } from "../gate-errors";
 
 const PROXY = "0x0000000000000000000000000000000000000Bb1";
@@ -65,5 +65,18 @@ describe("readCollaboratorProxy", () => {
   it("rejects when the read fails", async () => {
     readContract.mockRejectedValue(new Error("rpc down"));
     await expect(readCollaboratorProxy(anchor("0x00000000000000000000000000000000000000a5"))).rejects.toThrow("rpc down");
+  });
+});
+
+describe("readAgentOf", () => {
+  it("reads the agent's member, write right and active flag", async () => {
+    const MEMBER = "0x00000000000000000000000000000000000000A1";
+    const AGENT = "0x00000000000000000000000000000000000000c3";
+    readContract.mockReset();
+    readContract.mockResolvedValue([MEMBER, true, false]);
+    await expect(readAgentOf(PROXY, AGENT)).resolves.toEqual({ member: MEMBER, canWrite: true, active: false });
+    expect(readContract).toHaveBeenCalledWith(
+      expect.objectContaining({ address: PROXY, functionName: "agentOf", args: [AGENT] })
+    );
   });
 });

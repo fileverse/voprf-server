@@ -21,7 +21,7 @@ import type { GateAnchorRef, GateDocRecord } from "../../infra/database/models";
 import { assertCollaboratorAdmin, isCollaboratorPublisher } from "./collaborator-auth";
 import { verifyIdentityUcan, type IdentityUcanOp } from "./identity-ucan";
 
-export type GateAbilitySegment = "ADMIN" | "INVITE" | "REVOKE";
+export type GateAbilitySegment = "ADMIN" | "INVITE" | "REVOKE" | "AGENT_EDIT";
 
 export interface ValidatedGateUcan {
   issuerDid: string;

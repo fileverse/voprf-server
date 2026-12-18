@@ -65,6 +65,19 @@ export const readDidOf = (proxy: Hex, memberOrAgent: Hex): Promise<string> =>
     args: [memberOrAgent],
   });
 
+export const readAgentOf = async (
+  proxy: Hex,
+  agent: Hex
+): Promise<{ member: Hex; canWrite: boolean; active: boolean }> => {
+  const [member, canWrite, active] = await getPublicClient().readContract({
+    address: proxy,
+    abi: COLLABORATOR_ABI,
+    functionName: "agentOf",
+    args: [agent],
+  });
+  return { member, canWrite, active };
+};
+
 export const readCanAdmin = (proxy: Hex, fileId: number, did: string): Promise<boolean> =>
   getPublicClient().readContract({
     address: proxy,

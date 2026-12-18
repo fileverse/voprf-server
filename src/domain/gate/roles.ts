@@ -32,19 +32,27 @@ export const maxRoleForCommitment = (
 export const capRole = (voucherRole: GateRole, maxRole: GateRole | null): GateRole =>
   maxRole === null || ROLE_RANK[voucherRole] <= ROLE_RANK[maxRole] ? voucherRole : maxRole;
 
-/** Positive-state edit union: direct doc bindings@edit ∪ members of any edit-attached group,
- * deduped. Single source of truth — mint-time (isEditMember) and poll-time (edit-bound
- * endpoint) membership checks MUST agree, so both derive from this. */
-export const editMemberCommitments = async (doc: GateDocRecord): Promise<string[]> => {
-  const union = new Set(membersForRole(doc, "edit"));
-  for (const { groupRef, role } of doc.acceptedRoots) {
-    if (role !== "edit" || groupRef === doc.docId) continue;
-    const group = await getGateGroup(groupRef);
-    group?.members.forEach((c) => union.add(c));
+/** The highest role the commitment holds on the doc: direct bindings (members only) or any attached group. */
+export const effectiveRole = async (
+  doc: GateDocRecord,
+  commitment: string
+): Promise<GateRole | null> => {
+  let best: GateRole | null = null;
+  const consider = (role: string) => {
+    if (roleRank(role) > (best ? ROLE_RANK[best] : 0)) best = role as GateRole;
+  };
+  if (doc.members.includes(commitment)) {
+    for (const b of doc.bindings) if (b.commitment === commitment) consider(b.role);
   }
-  return [...union];
+  for (const { groupRef, role } of doc.acceptedRoots) {
+    if (best === "edit") break;
+    if (groupRef === doc.docId || roleRank(role) <= (best ? ROLE_RANK[best] : 0)) continue;
+    const group = await getGateGroup(groupRef);
+    if (group?.members.includes(commitment)) consider(role);
+  }
+  return best;
 };
 
-/** Positive-state edit membership: direct doc bindings@edit ∪ members of any edit-attached group. */
+/** Positive-state edit membership: direct doc bindings@edit or members of any edit-attached group. */
 export const isEditMember = async (doc: GateDocRecord, commitment: string): Promise<boolean> =>
-  (await editMemberCommitments(doc)).includes(commitment);
+  (await effectiveRole(doc, commitment)) === "edit";

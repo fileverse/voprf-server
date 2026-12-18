@@ -10,6 +10,7 @@ import { GateErrorCode } from "../../infra/gate-errors";
 import {
   assertDocOwnerIdentity,
   assertRevokeAuthorized,
+  deriveAgentEditHandle,
   deriveEditHandle,
   getGateDoc,
   revokeGateMember,
@@ -71,7 +72,7 @@ async function revokeMember(req: Request, res: Response): Promise<void> {
   }
   const evictedHandles =
     outcome.kind === "ok" && outcome.wasEdit && outcome.commitment
-      ? [deriveEditHandle(outcome.commitment, docId)]
+      ? [deriveEditHandle(outcome.commitment, docId), deriveAgentEditHandle(outcome.commitment, docId)]
       : [];
   res.json({ evictedHandles });
 }

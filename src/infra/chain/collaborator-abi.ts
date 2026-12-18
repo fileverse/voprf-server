@@ -27,6 +27,17 @@ export const COLLABORATOR_ABI = [
     type: "function",
   },
   {
+    inputs: [{ internalType: "address", name: "agent", type: "address" }],
+    name: "agentOf",
+    outputs: [
+      { internalType: "address", name: "member", type: "address" },
+      { internalType: "bool", name: "canWrite", type: "bool" },
+      { internalType: "bool", name: "active", type: "bool" },
+    ],
+    stateMutability: "view",
+    type: "function",
+  },
+  {
     inputs: [
       { internalType: "uint256", name: "fileId", type: "uint256" },
       { internalType: "string", name: "did", type: "string" },

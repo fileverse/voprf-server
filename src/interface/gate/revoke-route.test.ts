@@ -6,6 +6,7 @@ const gate = vi.hoisted(() => ({
   assertDocOwnerIdentity: vi.fn(),
   assertRevokeAuthorized: vi.fn(),
   deriveEditHandle: vi.fn(),
+  deriveAgentEditHandle: vi.fn(),
   getGateDoc: vi.fn(),
   revokeGateMember: vi.fn(),
 }));
@@ -58,7 +59,7 @@ describe("POST /gate/revoke outcomes", () => {
     });
   });
 
-  it("passes the verified owner capability and returns the evicted handles", async () => {
+  it("passes the verified owner capability and returns the member's and its agent's handles", async () => {
     gate.assertRevokeAuthorized.mockResolvedValue({ capability: "ADMIN", proxy: null });
     gate.revokeGateMember.mockResolvedValue({
       kind: "ok",
@@ -66,10 +67,13 @@ describe("POST /gate/revoke outcomes", () => {
       commitment: "c",
     });
     gate.deriveEditHandle.mockReturnValue("h");
+    gate.deriveAgentEditHandle.mockReturnValue("ah");
     await handle(request(), response);
     expect(gate.revokeGateMember).toHaveBeenCalledWith(
       "doc-1", request().body.idHash, 2, true, "ADMIN"
     );
-    expect(json).toHaveBeenCalledWith({ evictedHandles: ["h"] });
+    expect(gate.deriveEditHandle).toHaveBeenCalledWith("c", "doc-1");
+    expect(gate.deriveAgentEditHandle).toHaveBeenCalledWith("c", "doc-1");
+    expect(json).toHaveBeenCalledWith({ evictedHandles: ["h", "ah"] });
   });
 });
