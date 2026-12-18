@@ -47,10 +47,15 @@ describe("POST /gate/doc/:docId/role", () => {
   });
 
   it.each([-601, 601])("answers 403 STALE_SIGNATURE at %i s of skew", async (skew) => {
-    await expect(handle(request(sign(member, DOC_ID, now() + skew)), response)).rejects.toMatchObject({
-      code: 403,
-      message: GateErrorCode.STALE_SIGNATURE,
-    });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      await expect(handle(request(sign(member, DOC_ID, now() + skew)), response)).rejects.toMatchObject({
+        code: 403,
+        message: GateErrorCode.STALE_SIGNATURE,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
     expect(json).not.toHaveBeenCalled();
   });
 

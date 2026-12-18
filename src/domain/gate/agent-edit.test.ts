@@ -163,9 +163,11 @@ describe("issueAgentEditToken", () => {
   });
 
   it("answers 403 INVALID_GRANT for a grant signed for another doc", async () => {
-    const sig = memberIdentity.signMessage(agentGrantMessage("doc-2", MEMBER, WORKSPACE, now() + WEEK));
-    const grant = { ...signGrant(), signature: { R8: sig.R8.map(String) as [string, string], S: sig.S.toString() } };
+    const base = signGrant();
+    const sig = memberIdentity.signMessage(agentGrantMessage("doc-2", MEMBER, WORKSPACE, base.expiresAt));
+    const grant = { ...base, signature: { R8: sig.R8.map(String) as [string, string], S: sig.S.toString() } };
     await expect(issue({ grant })).rejects.toMatchObject(refused(GateErrorCode.INVALID_GRANT));
+    expect(reader.readCollaboratorProxy).not.toHaveBeenCalled();
   });
 
   it.each([
