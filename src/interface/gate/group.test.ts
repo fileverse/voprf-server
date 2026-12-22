@@ -28,6 +28,6 @@ describe("buildDocGroupResponse", () => {
   });
 
   it("returns exactly the role groups plus currentEpoch", () => {
-    expect(Object.keys(buildDocGroupResponse(doc)).sort()).toEqual(["comment", "currentEpoch", "edit", "view"]);
+    expect(Object.keys(buildDocGroupResponse(doc)).sort()).toEqual(["comment", "currentEpoch", "edit", "evictions", "view"]);
   });
 });

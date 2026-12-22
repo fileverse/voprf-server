@@ -50,6 +50,7 @@ describe("reinstate records its epoch and a denylisting revoke at or below it is
     expect(await revokeGateMember("doc-1", "h1", epoch, true, "ADMIN")).toEqual({
       kind: "ok",
       wasEdit: false,
+      evictedHandles: [],
       commitment: "123",
     });
     expect(updateOne).toHaveBeenCalledWith(
@@ -90,6 +91,7 @@ describe("reinstate records its epoch and a denylisting revoke at or below it is
     expect(await revokeGateMember("doc-1", "h1", 6, true)).toEqual({
       kind: "ok",
       wasEdit: false,
+      evictedHandles: [],
       commitment: undefined,
     });
     const [filter, update] = updateOne.mock.calls[0];
@@ -105,10 +107,28 @@ describe("reinstate records its epoch and a denylisting revoke at or below it is
     expect(await revokeGateMember("doc-1", "ghost", 5, false)).toEqual({
       kind: "ok",
       wasEdit: false,
+      evictedHandles: [],
       commitment: undefined,
     });
     const [filter] = updateOne.mock.calls[0];
     expect(filter.$or).toBeUndefined();
+  });
+
+  it("records an editor's handles under the epoch it moved to, in the same atomic write (TEC-3404 M2)", async () => {
+    findOneLean.mockResolvedValue(
+      doc({ members: ["123"], bindings: [{ idHash: "h1", commitment: "123", role: "edit" }] })
+    );
+    const outcome = await revokeGateMember("doc-1", "h1", 5, true, "ADMIN");
+    expect(outcome.kind).toBe("ok");
+    if (outcome.kind !== "ok") throw new Error("unreachable");
+    expect(outcome.evictedHandles).toHaveLength(2);
+    expect(updateOne).toHaveBeenCalledWith(
+      expect.objectContaining({ docId: "doc-1" }),
+      expect.objectContaining({
+        $push: { evictions: { epoch: 5, handles: outcome.evictedHandles } },
+        $pull: { members: "123", bindings: { commitment: "123" } },
+      })
+    );
   });
 
   it("an idHash never reinstated is unaffected", async () => {
@@ -116,6 +136,7 @@ describe("reinstate records its epoch and a denylisting revoke at or below it is
     expect(await revokeGateMember("doc-1", "h2", 5, true)).toEqual({
       kind: "ok",
       wasEdit: false,
+      evictedHandles: [],
       commitment: undefined,
     });
   });

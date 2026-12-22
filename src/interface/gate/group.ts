@@ -18,7 +18,9 @@ const membersForRole = (
 ): string[] =>
   members.filter((c) => bindings.some((b) => b.commitment === c && b.role === role));
 
-export const buildDocGroupResponse = (doc: Pick<GateDocRecord, "currentEpoch" | "members" | "bindings">) => {
+export const buildDocGroupResponse = (
+  doc: Pick<GateDocRecord, "currentEpoch" | "members" | "bindings"> & Pick<Partial<GateDocRecord>, "evictions">
+) => {
   const view = membersForRole(doc.members, doc.bindings, "view");
   const comment = membersForRole(doc.members, doc.bindings, "comment");
   const edit = membersForRole(doc.members, doc.bindings, "edit");
@@ -27,6 +29,9 @@ export const buildDocGroupResponse = (doc: Pick<GateDocRecord, "currentEpoch" | 
     comment: { root: computeGroupRoot(comment), members: comment },
     edit: { root: computeGroupRoot(edit), members: edit },
     currentEpoch: doc.currentEpoch,
+    // The edit handles each revoke evicted, by epoch (TEC-3404 M2): an owner device
+    // repairing a removal whose tab died reads them here and evicts them at collab.
+    evictions: doc.evictions ?? [],
   };
 };
 

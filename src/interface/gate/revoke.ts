@@ -10,8 +10,6 @@ import { GateErrorCode } from "../../infra/gate-errors";
 import {
   assertDocOwnerIdentity,
   assertRevokeAuthorized,
-  deriveAgentEditHandle,
-  deriveEditHandle,
   getGateDoc,
   revokeGateMember,
 } from "../../domain/gate";
@@ -70,11 +68,7 @@ async function revokeMember(req: Request, res: Response): Promise<void> {
       message: GateErrorCode.REINSTATED_SINCE,
     });
   }
-  const evictedHandles =
-    outcome.kind === "ok" && outcome.wasEdit && outcome.commitment
-      ? [deriveEditHandle(outcome.commitment, docId), deriveAgentEditHandle(outcome.commitment, docId)]
-      : [];
-  res.json({ evictedHandles });
+  res.json({ evictedHandles: outcome.kind === "ok" ? outcome.evictedHandles : [] });
 }
 
 // convert:false: epoch must arrive as a JSON number.

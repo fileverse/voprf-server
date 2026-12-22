@@ -45,6 +45,15 @@ export interface GateDocRecord {
   /** "v2": shares derive from (chainId, portal, docId), so the doc registers with no file id
    *  (TEC-3404 server-first sharing). Absent: v1, exactly as before. Immutable. */
   derivation?: GateDerivation;
+  /** The edit handles each /revoke evicted, by the epoch it moved to (TEC-3404 M2). The revoke
+   *  pulls the member's commitment, so this is the only place the handles survive: an owner
+   *  tab that dies after the revoke reads them back and sends them to the collab server. */
+  evictions?: GateEviction[];
+}
+
+export interface GateEviction {
+  epoch: number;
+  handles: string[];
 }
 
 const AnchorRefSchema = new Schema<GateAnchorRef>(
@@ -81,6 +90,10 @@ const GateDocSchema = new Schema<GateDocRecord>(
     reinstatedAtEpoch: { type: Map, of: Number, default: {} },
     ownerIdentityContract: { type: String, required: false },
     derivation: { type: String, enum: ["v2"], required: false },
+    evictions: {
+      type: [{ epoch: { type: Number, required: true }, handles: { type: [String], default: [] }, _id: false }],
+      default: [],
+    },
   },
   { collection: "gate_docs", minimize: false }
 );
