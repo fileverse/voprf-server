@@ -105,14 +105,19 @@ async function registerDoc(req: Request, res: Response): Promise<void> {
   // The anchor the admin check runs against: the supplied one, except that a v2 record whose file id has
   // landed is checked by that file id even when the body omits it (a member is not an admin after landing).
   let authAnchor: GateAnchorRef = anchor;
+  // v2: the registrant the coordinator recorded. On a Collaborator portal the member address, which the
+  // admin check pins the actor to; elsewhere the identity contract, checked against the proof below.
+  let registrant: { identityContract?: string; address?: string } | undefined;
   if (derivation === "v2") {
     const registration = await readCoordinatorRegistration(docId);
     if (!registration || registration.portal !== anchor.portalAddress) {
       return throwError({ code: 403, message: GateErrorCode.COORDINATOR_PORTAL_MISMATCH });
     }
+    registrant = registration.owner;
     const stored = await getGateDoc(docId);
     const sameRecord = Boolean(stored && stored.derivation === "v2" && stored.anchorRef.portalAddress === anchor.portalAddress);
-    replaceForeignAnchor = Boolean(stored && stored.derivation === "v2" && !sameRecord);
+    // A record on another portal, v1 or v2, is replaced: the coordinator names this one.
+    replaceForeignAnchor = Boolean(stored && stored.anchorRef.portalAddress !== anchor.portalAddress);
     if (sameRecord && stored?.anchorRef.fileId !== undefined) authAnchor = { ...anchor, fileId: stored.anchorRef.fileId };
     // A file id lands only when the coordinator, which watched the chain write, names the same one:
     // otherwise any admin could pin a file of their own and own the doc for good.
@@ -122,7 +127,12 @@ async function registerDoc(req: Request, res: Response): Promise<void> {
   }
 
   // Admin auth (or the publisher lane when ifAbsent) against the SUPPLIED anchor (no stored row yet).
-  const { collaborator } = await assertRegisterAuthorized(ownerUcan, docId, authAnchor, ifAbsent === true);
+  const { collaborator } = await assertRegisterAuthorized(ownerUcan, docId, authAnchor, ifAbsent === true, registrant?.address);
+  // v2 on a Collaborator portal: the coordinator must have named a member, and the admin check above
+  // pinned the actor to it. (After the file id lands canAdmin decides, as for v1.)
+  if (collaborator && derivation === "v2" && authAnchor.fileId === undefined && !registrant?.address) {
+    return throwError({ code: 403, message: GateErrorCode.NOT_DOC_OWNER });
+  }
 
   // Outside Collaborator workspaces, capture the creator's identity binding at first-write (immutable in registerGateDoc). A
   // present-but-invalid proof fails safe to no binding (the doc stays legacy) rather than
@@ -132,6 +142,10 @@ async function registerDoc(req: Request, res: Response): Promise<void> {
   const identity = !collaborator && identityUcan ? await verifyIdentityUcan(identityUcan) : null;
   if (!collaborator && !identity && derivation === "v2") {
     return throwError({ code: 403, message: GateErrorCode.IDENTITY_REQUIRED });
+  }
+  // v2 outside a Collaborator workspace: only the identity the coordinator recorded registers the doc.
+  if (!collaborator && derivation === "v2" && identity && identity.identityContractAddress !== registrant?.identityContract) {
+    return throwError({ code: 403, message: GateErrorCode.NOT_DOC_OWNER });
   }
   if (!collaborator && identityUcan && !identity) {
     // A present-but-unresolved proof means either an invalid UCAN or a transient on-chain
@@ -144,6 +158,7 @@ async function registerDoc(req: Request, res: Response): Promise<void> {
     ifAbsent,
     derivation,
     replaceForeignAnchor,
+    ...(collaborator && derivation === "v2" && registrant?.address ? { ownerAddress: registrant.address } : {}),
   });
   if (outcome.kind === "anchor-mismatch") {
     return throwError({

@@ -142,6 +142,29 @@ describe("v2 doc in a Collaborator workspace (no file id yet)", () => {
     expect(readCanAdmin).not.toHaveBeenCalled();
   });
 
+  it("a record bound to its owning member refuses every other live member until the file id lands", async () => {
+    const owner = "0x00000000000000000000000000000000000000E1";
+    const member = await ucans.EdKeypair.create();
+    readDidOf.mockResolvedValue(member.did());
+    readIsMember.mockResolvedValue(true);
+    const token = await mintAdminToken(member, { actorAddress: ACTOR });
+    // A teammate holding the link: a live member, not the owner.
+    await expect(assertRegisterAuthorized(token, DOC_ID, V2_ANCHOR, false, owner)).rejects.toMatchObject(NOT_OWNER);
+    await expect(assertCollaboratorAuthorized(token, DOC_ID, V2_ANCHOR, owner)).rejects.toMatchObject(NOT_OWNER);
+    await expect(assertShareAuthorized(token, DOC_ID, { ...v2Doc(), ownerAddress: owner.toLowerCase() }, 3)).rejects.toMatchObject(NOT_OWNER);
+    await expect(assertVoucherIssuerAuthorized(member.did(), V2_ANCHOR, ACTOR, owner)).rejects.toMatchObject(NOT_OWNER);
+    // Refused before any chain read: the pin is on the signed actor address.
+    expect(readDidOf).not.toHaveBeenCalled();
+    // The owner passes, whatever the address case.
+    await expect(assertRegisterAuthorized(token, DOC_ID, V2_ANCHOR, false, ACTOR_CHECKSUM)).resolves.toMatchObject({ collaborator: true });
+    await expect(assertCollaboratorAuthorized(token, DOC_ID, V2_ANCHOR, ACTOR)).resolves.toBe(PROXY);
+    await expect(assertShareAuthorized(token, DOC_ID, { ...v2Doc(), ownerAddress: ACTOR_CHECKSUM }, 3)).resolves.toBe("full");
+    await expect(assertVoucherIssuerAuthorized(member.did(), V2_ANCHOR, ACTOR, ACTOR)).resolves.toBeUndefined();
+    // Once the file id lands, canAdmin decides and the pin is not consulted.
+    readCanAdmin.mockResolvedValue(true);
+    await expect(assertCollaboratorAuthorized(token, DOC_ID, { ...V2_ANCHOR, fileId: 4 }, owner)).resolves.toBe(PROXY);
+  });
+
   it("once the file id lands, canAdmin decides again", async () => {
     const member = await ucans.EdKeypair.create();
     readCanAdmin.mockResolvedValue(false);

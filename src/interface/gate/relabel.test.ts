@@ -27,17 +27,19 @@ describe("POST /gate/relabel eviction", () => {
     vi.resetAllMocks();
     gate.getGateDoc.mockResolvedValue({ anchorRef: {} });
     gate.assertCollaboratorAuthorized.mockResolvedValue(null);
-    gate.relabelMemberRole.mockResolvedValue({ kind: "ok", wasEdit: true, commitment: C });
   });
 
-  it("returns the member's and its agent's handles on a demotion from edit", async () => {
+  it("returns the handles the domain evicted on a demotion from edit, and passes the doc's owner to the admin check", async () => {
+    const evictedHandles = [deriveEditHandle(C, "doc-1"), deriveAgentEditHandle(C, "doc-1")];
+    gate.getGateDoc.mockResolvedValue({ anchorRef: {}, ownerAddress: "0xmember" });
+    gate.relabelMemberRole.mockResolvedValue({ kind: "ok", wasEdit: true, commitment: C, evictedHandles });
     await handle(request("comment"), response);
-    expect(json).toHaveBeenCalledWith({
-      evictedHandles: [deriveEditHandle(C, "doc-1"), deriveAgentEditHandle(C, "doc-1")],
-    });
+    expect(gate.assertCollaboratorAuthorized).toHaveBeenCalledWith("u", "doc-1", {}, "0xmember");
+    expect(json).toHaveBeenCalledWith({ evictedHandles });
   });
 
   it("returns no handles when the member stays an editor", async () => {
+    gate.relabelMemberRole.mockResolvedValue({ kind: "ok", wasEdit: true, commitment: C, evictedHandles: [] });
     await handle(request("edit"), response);
     expect(json).toHaveBeenCalledWith({ evictedHandles: [] });
   });

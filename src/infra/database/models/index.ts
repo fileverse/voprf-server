@@ -9,6 +9,7 @@ export type {
   GateBinding,
   GateDerivation,
   GateDocRecord,
+  GateEviction,
 } from "./gate-doc";
 export type { GateGroupRecord } from "./gate-group";
 export type { GateNonceRecord } from "./gate-nonce";

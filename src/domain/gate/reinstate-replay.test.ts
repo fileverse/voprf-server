@@ -125,7 +125,7 @@ describe("reinstate records its epoch and a denylisting revoke at or below it is
     expect(updateOne).toHaveBeenCalledWith(
       expect.objectContaining({ docId: "doc-1" }),
       expect.objectContaining({
-        $push: { evictions: { epoch: 5, handles: outcome.evictedHandles } },
+        $push: { evictions: { $each: [{ epoch: 5, handles: outcome.evictedHandles }], $slice: -20 } },
         $pull: { members: "123", bindings: { commitment: "123" } },
       })
     );

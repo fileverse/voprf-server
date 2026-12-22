@@ -4,6 +4,7 @@ import { GateDoc } from "../../infra/database/models";
 import type { GateDocRecord } from "../../infra/database/models";
 import { deriveAgentEditHandle, deriveEditHandle } from "./edit-signature";
 import { getGateDoc } from "./get";
+import { evictionPush } from "./evictions";
 
 /** The epoch /reinstate last lifted this idHash at, if ever (lean() gives a plain object). */
 const reinstatedEpochOf = (
@@ -64,7 +65,7 @@ export const revokeGateMember = async (
     };
     const update: Record<string, unknown> = {
       $set: { currentEpoch: targetEpoch },
-      ...(evictedHandles.length ? { $push: { evictions: { epoch: targetEpoch, handles: evictedHandles } } } : {}),
+      ...(evictedHandles.length ? evictionPush(targetEpoch, evictedHandles) : {}),
     };
     if (binding) {
       // Pin the exact snapshot binding: a concurrent commitment swap misses → re-read.

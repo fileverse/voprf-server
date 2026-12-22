@@ -32,17 +32,17 @@ describe("POST /gate/doc/:docId/detach eviction", () => {
     gate.getGateGroup.mockResolvedValue({ members: ["111", "222"] });
   });
 
-  it("returns each member's handle then its agent's handle for an edit group", async () => {
+  it("returns each member's handle then its agent's handle for an edit group, and hands them to the detach write", async () => {
     gate.getGateDoc.mockResolvedValue(attachedAs("edit"));
     await handle(request(), response);
-    expect(json).toHaveBeenCalledWith({
-      evictedHandles: [
-        deriveEditHandle("111", "doc-1"),
-        deriveAgentEditHandle("111", "doc-1"),
-        deriveEditHandle("222", "doc-1"),
-        deriveAgentEditHandle("222", "doc-1"),
-      ],
-    });
+    const evictedHandles = [
+      deriveEditHandle("111", "doc-1"),
+      deriveAgentEditHandle("111", "doc-1"),
+      deriveEditHandle("222", "doc-1"),
+      deriveAgentEditHandle("222", "doc-1"),
+    ];
+    expect(gate.detachGroupFromDoc).toHaveBeenCalledWith("doc-1", "g1", evictedHandles);
+    expect(json).toHaveBeenCalledWith({ evictedHandles });
   });
 
   it("returns no handles for a comment group", async () => {

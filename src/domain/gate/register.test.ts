@@ -197,30 +197,53 @@ describe("registerGateDoc v2 (no file id, TEC-3404)", () => {
     expect(await registerGateDoc("doc-1", v2Anchor, roots, undefined, { derivation: "v2" })).toMatchObject({ kind: "ok" });
   });
 
-  it("another portal is a mismatch unless the coordinator moved the id there, then the record is replaced whole", async () => {
-    const foreign = { docId: "doc-1", anchorRef: { chainId: 100, portalAddress: "0xdef" }, acceptedRoots: roots, currentEpoch: 4, members: ["1"], derivation: "v2" };
+  it("another portal is a mismatch unless the coordinator moved the id there, then the record is replaced whole from the next epoch", async () => {
+    const foreign = { docId: "doc-1", anchorRef: { chainId: 100, portalAddress: "0xdef" }, acceptedRoots: roots, currentEpoch: 4, members: ["1"], derivation: "v2", evictions: [{ epoch: 2, handles: ["h"] }] };
     findOneLean.mockResolvedValue(foreign);
     expect(await registerGateDoc("doc-1", v2Anchor, roots, "0xCreator", { derivation: "v2" })).toEqual({ kind: "anchor-mismatch" });
     expect(findOneAndUpdate).not.toHaveBeenCalled();
 
-    findOneAndUpdateLean.mockResolvedValue({ currentEpoch: 0 });
+    findOneAndUpdateLean.mockResolvedValue({ currentEpoch: 5 });
     const out = await registerGateDoc("doc-1", v2Anchor, roots, "0xCreator", { derivation: "v2", replaceForeignAnchor: true });
-    expect(out).toEqual({ kind: "ok", currentEpoch: 0 });
+    // The epoch continues: the collab server's edit floor for the room only goes up.
+    expect(out).toEqual({ kind: "ok", currentEpoch: 5 });
     expect(findOneAndUpdate).toHaveBeenCalledWith(
-      { docId: "doc-1", "anchorRef.portalAddress": "0xdef" },
+      { docId: "doc-1", "anchorRef.portalAddress": "0xdef", currentEpoch: 4 },
       {
         $set: {
           anchorRef: v2Anchor,
           acceptedRoots: roots,
-          currentEpoch: 0,
+          currentEpoch: 5,
           members: [],
           bindings: [],
           revokedIdHashes: [],
           reinstatedAtEpoch: {},
+          evictions: [],
+          derivation: "v2",
           ownerIdentityContract: "0xcreator",
         },
+        $unset: { ownerAddress: "" },
       },
       { new: true }
     );
+  });
+
+  it("a takeover also replaces a v1 record on another portal, and stores the owning member in a Collaborator workspace", async () => {
+    findOneLean.mockResolvedValue({ docId: "doc-1", anchorRef: { chainId: 100, portalAddress: "0xdef", fileId: 7 }, acceptedRoots: roots, currentEpoch: 0, members: [] });
+    findOneAndUpdateLean.mockResolvedValue({ currentEpoch: 1 });
+    const out = await registerGateDoc("doc-1", v2Anchor, roots, undefined, { derivation: "v2", replaceForeignAnchor: true, ownerAddress: "0xMEMBER" });
+    expect(out).toEqual({ kind: "ok", currentEpoch: 1 });
+    expect(findOneAndUpdate).toHaveBeenCalledWith(
+      { docId: "doc-1", "anchorRef.portalAddress": "0xdef", currentEpoch: 0 },
+      expect.objectContaining({
+        $set: expect.objectContaining({ currentEpoch: 1, derivation: "v2", ownerAddress: "0xmember" }),
+        $unset: { ownerIdentityContract: "" },
+      }),
+      { new: true }
+    );
+    // Without the takeover flag a v1 record still refuses a v2 request.
+    findOneAndUpdate.mockClear();
+    expect(await registerGateDoc("doc-1", v2Anchor, roots, undefined, { derivation: "v2" })).toEqual({ kind: "anchor-mismatch" });
+    expect(findOneAndUpdate).not.toHaveBeenCalled();
   });
 });

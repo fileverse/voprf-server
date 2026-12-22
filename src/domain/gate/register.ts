@@ -14,9 +14,14 @@ export interface RegisterOptions {
    *  file id may arrive later (TEC-3404). Absent: v1, the anchor pin includes the file id. */
   derivation?: GateDerivation;
   /** v2 only: the apps coordinator names the CALLER's portal for this docId, so a stored
-   *  record on another portal was a squat (or the coordinator moved the id after a freeze)
-   *  and is replaced whole: new anchor, the caller's roots, epoch 0, no members. */
+   *  record on another portal (v1 or v2) was a squat, or the coordinator moved the id after a
+   *  freeze, and is replaced whole: new anchor, the caller's roots, no members, no evictions.
+   *  The epoch continues from the old one plus one: the collab server's edit floor for the
+   *  room only goes up, so a restart at 0 would have every new edit token refused. */
   replaceForeignAnchor?: boolean;
+  /** v2 on a Collaborator portal: the owning member the coordinator named (lowercase). Written
+   *  at create and on a takeover; never on a refresh. */
+  ownerAddress?: string;
 }
 
 const sameAnchor = (a: GateAnchorRef, b: GateAnchorRef): boolean =>
@@ -48,7 +53,7 @@ export const registerGateDoc = async (
   anchorRef: GateAnchorRef,
   acceptedRoots: GateAcceptedRoot[],
   ownerIdentityContract?: string,
-  { ifAbsent = false, derivation, replaceForeignAnchor = false }: RegisterOptions = {}
+  { ifAbsent = false, derivation, replaceForeignAnchor = false, ownerAddress }: RegisterOptions = {}
 ): Promise<RegisterOutcome> => {
   const docOwnRoots = acceptedRoots.filter((r) => r.groupRef === docId);
   const storedAnchor: GateAnchorRef = {
@@ -57,6 +62,7 @@ export const registerGateDoc = async (
     ...(anchorRef.fileId === undefined ? {} : { fileId: anchorRef.fileId }),
   };
   const identity = ownerIdentityContract ? { ownerIdentityContract: ownerIdentityContract.toLowerCase() } : {};
+  const owner = ownerAddress ? { ownerAddress: ownerAddress.toLowerCase() } : {};
   let existing = await getGateDoc(docId);
   if (!existing) {
     try {
@@ -70,6 +76,7 @@ export const registerGateDoc = async (
         members: [],
         bindings: [],
         ...identity,
+        ...owner,
         ...(derivation ? { derivation } : {}),
       });
       return { kind: "ok", currentEpoch: 0 };
@@ -79,33 +86,41 @@ export const registerGateDoc = async (
       if (!existing) throw error;
     }
   }
-  if ((existing.derivation ?? undefined) !== derivation) return { kind: "anchor-mismatch" };
-  if (derivation !== "v2") {
-    if (!sameAnchor(existing.anchorRef, anchorRef)) return { kind: "anchor-mismatch" };
-  } else if (!sameAnchorV2(existing.anchorRef, anchorRef)) {
-    if (!replaceForeignAnchor || existing.anchorRef.portalAddress === anchorRef.portalAddress) {
-      return { kind: "anchor-mismatch" };
-    }
+  // Takeover (v2): the coordinator names the caller's portal, so a record pinned to another portal,
+  // whatever its derivation, is replaced whole. Pinned to the old portal and epoch so two takeovers
+  // cannot both win.
+  if (derivation === "v2" && replaceForeignAnchor && existing.anchorRef.portalAddress !== anchorRef.portalAddress) {
+    const nextEpoch = existing.currentEpoch + 1;
+    const unset = { ...(ownerIdentityContract ? {} : { ownerIdentityContract: "" }), ...(ownerAddress ? {} : { ownerAddress: "" }) };
     const replaced = await GateDoc.findOneAndUpdate(
-      { docId, "anchorRef.portalAddress": existing.anchorRef.portalAddress },
+      { docId, "anchorRef.portalAddress": existing.anchorRef.portalAddress, currentEpoch: existing.currentEpoch },
       {
         $set: {
           anchorRef: storedAnchor,
           acceptedRoots: docOwnRoots,
-          currentEpoch: 0,
+          currentEpoch: nextEpoch,
           members: [],
           bindings: [],
           revokedIdHashes: [],
           reinstatedAtEpoch: {},
+          evictions: [],
+          derivation: "v2",
           ...identity,
+          ...owner,
         },
-        ...(ownerIdentityContract ? {} : { $unset: { ownerIdentityContract: "" } }),
+        ...(Object.keys(unset).length ? { $unset: unset } : {}),
       },
       { new: true }
     ).lean<GateDocRecord | null>();
     // Lost a race with another replacement: the caller retries and reads the new pin.
     if (!replaced) return { kind: "anchor-mismatch" };
-    return { kind: "ok", currentEpoch: 0 };
+    return { kind: "ok", currentEpoch: nextEpoch };
+  }
+  if ((existing.derivation ?? undefined) !== derivation) return { kind: "anchor-mismatch" };
+  if (derivation !== "v2") {
+    if (!sameAnchor(existing.anchorRef, anchorRef)) return { kind: "anchor-mismatch" };
+  } else if (!sameAnchorV2(existing.anchorRef, anchorRef)) {
+    return { kind: "anchor-mismatch" };
   }
   // v2: the file id lands once, on the first re-register after the chain write.
   const fileIdLanding =

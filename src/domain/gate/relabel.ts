@@ -5,10 +5,12 @@
 // Same commitment-scoping the revoke $pull uses. No currentEpoch bump — a relabel is not
 // a re-key. wasEdit tells the controller whether this was a demote off edit.
 import { GateDoc } from "../../infra/database/models";
+import { deriveAgentEditHandle, deriveEditHandle } from "./edit-signature";
+import { evictionPush } from "./evictions";
 import { getGateDoc } from "./get";
 
 export type RelabelOutcome =
-  | { kind: "ok"; wasEdit: boolean; commitment?: string }
+  | { kind: "ok"; wasEdit: boolean; commitment?: string; evictedHandles: string[] }
   | { kind: "unknown-doc" };
 
 export const relabelMemberRole = async (
@@ -22,22 +24,27 @@ export const relabelMemberRole = async (
   const binding = doc.bindings.find((b) => b.idHash === idHash);
   // Not enrolled: nothing live to relabel. The client re-voucher already forces their
   // future enroll to the new role — idempotent no-op, not an error.
-  if (!binding) return { kind: "ok", wasEdit: false };
+  if (!binding) return { kind: "ok", wasEdit: false, evictedHandles: [] };
 
   const wasEdit = binding.role === "edit";
+  // A demote off edit evicts the member's edit handles; keep them by the current epoch (a relabel
+  // is not a re-key) so a tab that dies before relaying them can read them back.
+  const evictedHandles =
+    wasEdit && newRole !== "edit" ? [deriveEditHandle(binding.commitment, docId), deriveAgentEditHandle(binding.commitment, docId)] : [];
   await GateDoc.updateOne(
     { docId },
-    { $set: { "bindings.$[elem].role": newRole } },
+    { $set: { "bindings.$[elem].role": newRole }, ...(evictedHandles.length ? evictionPush(doc.currentEpoch, evictedHandles) : {}) },
     { arrayFilters: [{ "elem.commitment": binding.commitment }] }
   );
-  return { kind: "ok", wasEdit, commitment: binding.commitment };
+  return { kind: "ok", wasEdit, commitment: binding.commitment, evictedHandles };
 };
 
-export type RelabelBulkOutcome = { kind: "ok" } | { kind: "unknown-doc" };
+export type RelabelBulkOutcome = { kind: "ok" } | { kind: "unknown-doc" } | { kind: "editor"; idHash: string };
 
 /** Owner bulk relabel (changeTier WIDEN/NARROW): relabel every binding under the
  *  commitment of each given idHash to newRole. Commitment-scoped, same as the single
- *  relabel — a member with multiple identifiers moves entirely. */
+ *  relabel — a member with multiple identifiers moves entirely. A member bound at edit
+ *  is refused: a demote off edit evicts, which only the single /relabel does. */
 export const relabelMembersRole = async (
   docId: string,
   idHashes: string[],
@@ -49,7 +56,9 @@ export const relabelMembersRole = async (
   const commitments = new Set<string>();
   for (const idHash of idHashes) {
     const binding = doc.bindings.find((b) => b.idHash === idHash);
-    if (binding) commitments.add(binding.commitment);
+    if (!binding) continue;
+    if (doc.bindings.some((b) => b.commitment === binding.commitment && b.role === "edit")) return { kind: "editor", idHash };
+    commitments.add(binding.commitment);
   }
   if (commitments.size === 0) return { kind: "ok" };
 

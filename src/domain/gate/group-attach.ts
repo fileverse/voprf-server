@@ -3,6 +3,7 @@
 // outcome (the controller maps it to a status); no throwError here.
 import { GateDoc } from "../../infra/database/models";
 import type { GateAcceptedRoot } from "../../infra/database/models";
+import { evictionPush } from "./evictions";
 import { getGateDoc } from "./get";
 
 export type AttachOutcome = { kind: "ok" } | { kind: "unknown-doc" } | { kind: "already" } | { kind: "absent" } | { kind: "relabeled" };
@@ -30,10 +31,15 @@ export const attachGroupToDoc = async (
   return { kind: "ok" };
 };
 
-export const detachGroupFromDoc = async (docId: string, groupRef: string): Promise<AttachOutcome> => {
+/** `evictedHandles`: the edit handles the detach takes out of the live set (an edit group's members);
+ *  recorded by the current epoch in the same write, so a dead tab can relay them later. */
+export const detachGroupFromDoc = async (docId: string, groupRef: string, evictedHandles: string[] = []): Promise<AttachOutcome> => {
   const doc = await getGateDoc(docId);
   if (!doc) return { kind: "unknown-doc" };
   if (!doc.acceptedRoots.some((r) => r.groupRef === groupRef)) return { kind: "absent" };
-  await GateDoc.updateOne({ docId }, { $pull: { acceptedRoots: { groupRef } } });
+  await GateDoc.updateOne(
+    { docId },
+    { $pull: { acceptedRoots: { groupRef } }, ...(evictedHandles.length ? evictionPush(doc.currentEpoch, evictedHandles) : {}) }
+  );
   return { kind: "ok" };
 };

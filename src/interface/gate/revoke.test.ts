@@ -45,9 +45,13 @@ describe("gate revoke", () => {
 
   it("removes access at epoch zero without advancing the gate", async () => {
     await runRevoke(0);
-    expect(gate.assertRevokeAuthorized).toHaveBeenCalledWith("owner-token", docId, anchorRef, {
-      idHash, epoch: 0, addToDenylist: true,
-    });
+    expect(gate.assertRevokeAuthorized).toHaveBeenCalledWith(
+      "owner-token",
+      docId,
+      anchorRef,
+      { idHash, epoch: 0, addToDenylist: true },
+      undefined
+    );
     expect(gate.assertDocOwnerIdentity).toHaveBeenCalled();
     expect(gate.updateOne).toHaveBeenCalledWith(expect.objectContaining({ currentEpoch: { $lte: 0 } }), {
       $set: { currentEpoch: 0 },

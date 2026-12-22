@@ -46,6 +46,10 @@ export const GateErrorCode = {
   /** the apps coordinator has no record for this docId on the caller's portal, so a v2
    *  registration (keyed by docId alone) could be a squat. Register there first. */
   COORDINATOR_PORTAL_MISMATCH: "COORDINATOR_PORTAL_MISMATCH",
+  /** the apps coordinator refused the registration read (a 400): the id is not one it serves. */
+  COORDINATOR_REFUSED: "COORDINATOR_REFUSED",
+  /** /relabel-bulk names a member bound at edit: a demote off edit needs /relabel, which evicts. */
+  BULK_RELABEL_OF_EDITOR: "BULK_RELABEL_OF_EDITOR",
 
   // 404
   DOC_NOT_REGISTERED: "DOC_NOT_REGISTERED",

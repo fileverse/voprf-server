@@ -43,11 +43,13 @@ async function revokeMember(req: Request, res: Response): Promise<void> {
 
   // The gate's default when the flag is absent; the op-scoped facts restate the resolved value.
   const denylist = addToDenylist ?? true;
-  const { capability, proxy } = await assertRevokeAuthorized(ownerUcan, docId, doc.anchorRef, {
-    idHash,
-    epoch,
-    addToDenylist: denylist,
-  });
+  const { capability, proxy } = await assertRevokeAuthorized(
+    ownerUcan,
+    docId,
+    doc.anchorRef,
+    { idHash, epoch, addToDenylist: denylist },
+    doc.ownerAddress
+  );
   await assertDocOwnerIdentity(identityUcan, doc, proxy, { docId, idHash, epoch });
 
   const outcome = await revokeGateMember(docId, idHash, epoch, denylist, capability);
