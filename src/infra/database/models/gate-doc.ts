@@ -5,8 +5,13 @@ export interface GateAnchorRef {
   chainId: number;
   /** lowercase 0x-prefixed hex — normalized at the route boundary */
   portalAddress: string;
-  fileId: number;
+  /** The on-chain file id. Absent on a v2 doc registered before its first chain write
+   *  (TEC-3404); a later re-register may set it once, never change it. */
+  fileId?: number;
 }
+
+/** Share derivation of a doc, fixed at register: absent = v1 (keyed by the file id), "v2" = keyed by docId. */
+export type GateDerivation = "v2";
 
 export interface GateAcceptedRoot {
   groupRef: string;
@@ -37,13 +42,16 @@ export interface GateDocRecord {
    *  register. When set, doc-scoped owner-ops additionally require a matching identity UCAN
    *  (assertDocOwnerIdentity); absent ⇒ legacy doc, collaborator-auth only. */
   ownerIdentityContract?: string;
+  /** "v2": shares derive from (chainId, portal, docId), so the doc registers with no file id
+   *  (TEC-3404 server-first sharing). Absent: v1, exactly as before. Immutable. */
+  derivation?: GateDerivation;
 }
 
 const AnchorRefSchema = new Schema<GateAnchorRef>(
   {
     chainId: { type: Number, required: true },
     portalAddress: { type: String, required: true },
-    fileId: { type: Number, required: true },
+    fileId: { type: Number, required: false },
   },
   { _id: false }
 );
@@ -72,6 +80,7 @@ const GateDocSchema = new Schema<GateDocRecord>(
     revokedIdHashes: { type: [String], default: [] },
     reinstatedAtEpoch: { type: Map, of: Number, default: {} },
     ownerIdentityContract: { type: String, required: false },
+    derivation: { type: String, enum: ["v2"], required: false },
   },
   { collection: "gate_docs", minimize: false }
 );

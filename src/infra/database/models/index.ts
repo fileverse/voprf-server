@@ -7,6 +7,7 @@ export type {
   GateAnchorRef,
   GateAcceptedRoot,
   GateBinding,
+  GateDerivation,
   GateDocRecord,
 } from "./gate-doc";
 export type { GateGroupRecord } from "./gate-group";

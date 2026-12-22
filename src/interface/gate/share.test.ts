@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const gate = vi.hoisted(() => ({
   assertShareAuthorized: vi.fn(),
-  deriveGateShare: vi.fn(),
+  deriveDocShare: vi.fn(),
   getGateDoc: vi.fn(),
 }));
 vi.mock("../../domain/gate", () => gate);
@@ -20,7 +20,7 @@ describe("share response", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     gate.getGateDoc.mockResolvedValue({ anchorRef: {} });
-    gate.deriveGateShare.mockImplementation((_k: unknown, _a: unknown, _e: unknown, role: string) => `${role}-share`);
+    gate.deriveDocShare.mockImplementation((_k: unknown, _d: unknown, _e: unknown, role: string) => `${role}-share`);
   });
 
   it("holds only the view share in the publisher lane", async () => {

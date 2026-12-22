@@ -1,20 +1,41 @@
 // /register upsert. Returns a discriminated RegisterOutcome (the controller maps
 // it to a status); no throwError here.
 import { GateDoc } from "../../infra/database/models";
-import type { GateAnchorRef, GateAcceptedRoot, GateDocRecord } from "../../infra/database/models";
+import type { GateAnchorRef, GateAcceptedRoot, GateDerivation, GateDocRecord } from "../../infra/database/models";
 import { getGateDoc } from "./get";
 
 export type RegisterOutcome =
   | { kind: "ok"; currentEpoch: number }
   | { kind: "anchor-mismatch" };
 
+export interface RegisterOptions {
+  ifAbsent?: boolean;
+  /** "v2": shares derive from the docId, so the anchor pin is (chainId, portal) and the
+   *  file id may arrive later (TEC-3404). Absent: v1, the anchor pin includes the file id. */
+  derivation?: GateDerivation;
+  /** v2 only: the apps coordinator names the CALLER's portal for this docId, so a stored
+   *  record on another portal was a squat (or the coordinator moved the id after a freeze)
+   *  and is replaced whole: new anchor, the caller's roots, epoch 0, no members. */
+  replaceForeignAnchor?: boolean;
+}
+
 const sameAnchor = (a: GateAnchorRef, b: GateAnchorRef): boolean =>
   a.chainId === b.chainId && a.portalAddress === b.portalAddress && a.fileId === b.fileId;
+
+// v2: the file id is not part of the pin. It may be absent on both sides, set once by a
+// re-register after the chain write, and from then on must match.
+const sameAnchorV2 = (stored: GateAnchorRef, incoming: GateAnchorRef): boolean =>
+  stored.chainId === incoming.chainId &&
+  stored.portalAddress === incoming.portalAddress &&
+  (stored.fileId === undefined || incoming.fileId === undefined || stored.fileId === incoming.fileId);
 
 /**
  * Upsert: create at epoch 0, or refresh acceptedRoots for an existing SAME-anchor
  * doc while preserving group/bindings/currentEpoch (idempotent on replay). A
  * DIFFERENT anchor is first-writer-wins → 409 (anti-squatting, D-1).
+ *
+ * The derivation is fixed at create: a v1 record never becomes v2 and vice versa
+ * (a request with the other derivation is an anchor mismatch; no migration).
  *
  * Register owns ONLY the doc's own role roots (groupRef === docId). Attached-group
  * entries are authored exclusively by /attach and /detach and are carried over on a
@@ -27,9 +48,15 @@ export const registerGateDoc = async (
   anchorRef: GateAnchorRef,
   acceptedRoots: GateAcceptedRoot[],
   ownerIdentityContract?: string,
-  { ifAbsent = false }: { ifAbsent?: boolean } = {}
+  { ifAbsent = false, derivation, replaceForeignAnchor = false }: RegisterOptions = {}
 ): Promise<RegisterOutcome> => {
   const docOwnRoots = acceptedRoots.filter((r) => r.groupRef === docId);
+  const storedAnchor: GateAnchorRef = {
+    chainId: anchorRef.chainId,
+    portalAddress: anchorRef.portalAddress,
+    ...(anchorRef.fileId === undefined ? {} : { fileId: anchorRef.fileId }),
+  };
+  const identity = ownerIdentityContract ? { ownerIdentityContract: ownerIdentityContract.toLowerCase() } : {};
   let existing = await getGateDoc(docId);
   if (!existing) {
     try {
@@ -37,12 +64,13 @@ export const registerGateDoc = async (
       // the creator's identity binding is immutable — a later re-register cannot rebind it.
       await GateDoc.create({
         docId,
-        anchorRef,
+        anchorRef: storedAnchor,
         acceptedRoots: docOwnRoots,
         currentEpoch: 0,
         members: [],
         bindings: [],
-        ...(ownerIdentityContract ? { ownerIdentityContract: ownerIdentityContract.toLowerCase() } : {}),
+        ...identity,
+        ...(derivation ? { derivation } : {}),
       });
       return { kind: "ok", currentEpoch: 0 };
     } catch (error) {
@@ -51,13 +79,47 @@ export const registerGateDoc = async (
       if (!existing) throw error;
     }
   }
-  if (!sameAnchor(existing.anchorRef, anchorRef)) return { kind: "anchor-mismatch" };
-  // ifAbsent pins without refreshing: the stored roots may already be narrowed.
-  if (ifAbsent) return { kind: "ok", currentEpoch: existing.currentEpoch };
+  if ((existing.derivation ?? undefined) !== derivation) return { kind: "anchor-mismatch" };
+  if (derivation !== "v2") {
+    if (!sameAnchor(existing.anchorRef, anchorRef)) return { kind: "anchor-mismatch" };
+  } else if (!sameAnchorV2(existing.anchorRef, anchorRef)) {
+    if (!replaceForeignAnchor || existing.anchorRef.portalAddress === anchorRef.portalAddress) {
+      return { kind: "anchor-mismatch" };
+    }
+    const replaced = await GateDoc.findOneAndUpdate(
+      { docId, "anchorRef.portalAddress": existing.anchorRef.portalAddress },
+      {
+        $set: {
+          anchorRef: storedAnchor,
+          acceptedRoots: docOwnRoots,
+          currentEpoch: 0,
+          members: [],
+          bindings: [],
+          revokedIdHashes: [],
+          reinstatedAtEpoch: {},
+          ...identity,
+        },
+        ...(ownerIdentityContract ? {} : { $unset: { ownerIdentityContract: "" } }),
+      },
+      { new: true }
+    ).lean<GateDocRecord | null>();
+    // Lost a race with another replacement: the caller retries and reads the new pin.
+    if (!replaced) return { kind: "anchor-mismatch" };
+    return { kind: "ok", currentEpoch: 0 };
+  }
+  // v2: the file id lands once, on the first re-register after the chain write.
+  const fileIdLanding =
+    derivation === "v2" && existing.anchorRef.fileId === undefined && anchorRef.fileId !== undefined
+      ? { "anchorRef.fileId": anchorRef.fileId }
+      : {};
+  if (ifAbsent && Object.keys(fileIdLanding).length === 0) {
+    // ifAbsent pins without refreshing: the stored roots may already be narrowed.
+    return { kind: "ok", currentEpoch: existing.currentEpoch };
+  }
   const groupEntries = existing.acceptedRoots.filter((r) => r.groupRef !== docId);
   const updated = await GateDoc.findOneAndUpdate(
     { docId },
-    { $set: { acceptedRoots: [...docOwnRoots, ...groupEntries] } },
+    { $set: { ...(ifAbsent ? {} : { acceptedRoots: [...docOwnRoots, ...groupEntries] }), ...fileIdLanding } },
     { new: true }
   ).lean<GateDocRecord | null>();
   return { kind: "ok", currentEpoch: updated ? updated.currentEpoch : existing.currentEpoch };

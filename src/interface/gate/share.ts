@@ -6,7 +6,7 @@ import { validate, Joi } from "../middleware";
 import { throwError } from "../../infra/error-handler";
 import { GateErrorCode } from "../../infra/gate-errors";
 import { getGateMasterKey } from "../../infra/gate-keys";
-import { assertShareAuthorized, deriveGateShare, getGateDoc } from "../../domain/gate";
+import { assertShareAuthorized, deriveDocShare, getGateDoc } from "../../domain/gate";
 import { docIdField } from "./validation";
 
 const shareValidation = {
@@ -31,7 +31,7 @@ async function shareGateShare(req: Request, res: Response): Promise<void> {
   if (!doc) return throwError({ code: 404, message: GateErrorCode.DOC_NOT_REGISTERED });
 
   const access = await assertShareAuthorized(ownerUcan, docId, doc, epoch);
-  const view = deriveGateShare(masterKey, doc.anchorRef, epoch, "view");
+  const view = deriveDocShare(masterKey, doc, epoch, "view");
   if (access === "view") {
     res.json({ shares: { view } });
     return;
@@ -41,8 +41,8 @@ async function shareGateShare(req: Request, res: Response): Promise<void> {
   res.json({
     shares: {
       view,
-      comment: deriveGateShare(masterKey, doc.anchorRef, epoch, "comment"),
-      edit: deriveGateShare(masterKey, doc.anchorRef, epoch, "edit"),
+      comment: deriveDocShare(masterKey, doc, epoch, "comment"),
+      edit: deriveDocShare(masterKey, doc, epoch, "edit"),
     },
   });
 }

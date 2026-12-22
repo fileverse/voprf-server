@@ -14,7 +14,7 @@ export { relabelMemberRole, relabelMembersRole } from "./relabel";
 export type { RelabelOutcome, RelabelBulkOutcome } from "./relabel";
 export { computeGroupRoot } from "./group";
 export { createGateNonce, listLiveNonces, consumeGateNonce } from "./nonce";
-export { deriveGateShare } from "./share-derivation";
+export { deriveGateShare, deriveGateShareV2, deriveDocShare } from "./share-derivation";
 export type { GateRole } from "./share-derivation";
 export {
   isCanonicalDecimalBigInt,

@@ -140,3 +140,81 @@ describe("registerGateDoc", () => {
     expect(findOneAndUpdate).not.toHaveBeenCalled();
   });
 });
+
+describe("registerGateDoc v2 (no file id, TEC-3404)", () => {
+  const v2Anchor = { chainId: 100, portalAddress: "0xabc" };
+  const roots = [{ groupRef: "doc-1", role: "view" }];
+
+  beforeEach(() => vi.clearAllMocks());
+
+  it("creates a v2 record without a file id and with the derivation", async () => {
+    findOneLean.mockResolvedValue(null);
+    create.mockResolvedValue({});
+    const out = await registerGateDoc("doc-1", v2Anchor, roots, "0xCreator", { derivation: "v2" });
+    expect(out).toEqual({ kind: "ok", currentEpoch: 0 });
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({ anchorRef: { chainId: 100, portalAddress: "0xabc" }, derivation: "v2", ownerIdentityContract: "0xcreator" })
+    );
+    expect(create.mock.calls[0][0].anchorRef).not.toHaveProperty("fileId");
+  });
+
+  it("a v1 record refuses a v2 request, and a v2 record refuses a v1 request", async () => {
+    findOneLean.mockResolvedValue({ docId: "doc-1", anchorRef: anchor, acceptedRoots: [], currentEpoch: 1 });
+    expect(await registerGateDoc("doc-1", v2Anchor, roots, undefined, { derivation: "v2" })).toEqual({ kind: "anchor-mismatch" });
+    findOneLean.mockResolvedValue({ docId: "doc-1", anchorRef: v2Anchor, acceptedRoots: [], currentEpoch: 1, derivation: "v2" });
+    expect(await registerGateDoc("doc-1", anchor, roots)).toEqual({ kind: "anchor-mismatch" });
+    expect(findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it("a v2 re-register on the same portal refreshes the roots, and the file id lands once", async () => {
+    findOneLean.mockResolvedValue({ docId: "doc-1", anchorRef: v2Anchor, acceptedRoots: [{ groupRef: "grp", role: "edit" }], currentEpoch: 2, derivation: "v2" });
+    findOneAndUpdateLean.mockResolvedValue({ currentEpoch: 2 });
+    const out = await registerGateDoc("doc-1", { ...v2Anchor, fileId: 9 }, roots, undefined, { derivation: "v2" });
+    expect(out).toEqual({ kind: "ok", currentEpoch: 2 });
+    expect(findOneAndUpdate).toHaveBeenCalledWith(
+      { docId: "doc-1" },
+      { $set: { acceptedRoots: [...roots, { groupRef: "grp", role: "edit" }], "anchorRef.fileId": 9 } },
+      { new: true }
+    );
+  });
+
+  it("ifAbsent on a v2 record still lands the file id, and nothing else", async () => {
+    findOneLean.mockResolvedValue({ docId: "doc-1", anchorRef: v2Anchor, acceptedRoots: roots, currentEpoch: 2, derivation: "v2" });
+    findOneAndUpdateLean.mockResolvedValue({ currentEpoch: 2 });
+    await registerGateDoc("doc-1", { ...v2Anchor, fileId: 9 }, roots, undefined, { derivation: "v2", ifAbsent: true });
+    expect(findOneAndUpdate).toHaveBeenCalledWith({ docId: "doc-1" }, { $set: { "anchorRef.fileId": 9 } }, { new: true });
+  });
+
+  it("a landed file id is pinned: another file id is an anchor mismatch", async () => {
+    findOneLean.mockResolvedValue({ docId: "doc-1", anchorRef: { ...v2Anchor, fileId: 9 }, acceptedRoots: roots, currentEpoch: 2, derivation: "v2" });
+    expect(await registerGateDoc("doc-1", { ...v2Anchor, fileId: 10 }, roots, undefined, { derivation: "v2" })).toEqual({ kind: "anchor-mismatch" });
+    expect(await registerGateDoc("doc-1", v2Anchor, roots, undefined, { derivation: "v2" })).toMatchObject({ kind: "ok" });
+  });
+
+  it("another portal is a mismatch unless the coordinator moved the id there, then the record is replaced whole", async () => {
+    const foreign = { docId: "doc-1", anchorRef: { chainId: 100, portalAddress: "0xdef" }, acceptedRoots: roots, currentEpoch: 4, members: ["1"], derivation: "v2" };
+    findOneLean.mockResolvedValue(foreign);
+    expect(await registerGateDoc("doc-1", v2Anchor, roots, "0xCreator", { derivation: "v2" })).toEqual({ kind: "anchor-mismatch" });
+    expect(findOneAndUpdate).not.toHaveBeenCalled();
+
+    findOneAndUpdateLean.mockResolvedValue({ currentEpoch: 0 });
+    const out = await registerGateDoc("doc-1", v2Anchor, roots, "0xCreator", { derivation: "v2", replaceForeignAnchor: true });
+    expect(out).toEqual({ kind: "ok", currentEpoch: 0 });
+    expect(findOneAndUpdate).toHaveBeenCalledWith(
+      { docId: "doc-1", "anchorRef.portalAddress": "0xdef" },
+      {
+        $set: {
+          anchorRef: v2Anchor,
+          acceptedRoots: roots,
+          currentEpoch: 0,
+          members: [],
+          bindings: [],
+          revokedIdHashes: [],
+          reinstatedAtEpoch: {},
+          ownerIdentityContract: "0xcreator",
+        },
+      },
+      { new: true }
+    );
+  });
+});

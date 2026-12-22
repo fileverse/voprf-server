@@ -18,7 +18,7 @@ import { readCanAdmin, readCollaboratorProxy } from "../../infra/chain/collabora
 import { throwError } from "../../infra/error-handler";
 import { GateErrorCode } from "../../infra/gate-errors";
 import type { GateAnchorRef, GateDocRecord } from "../../infra/database/models";
-import { assertCollaboratorAdmin, isCollaboratorPublisher } from "./collaborator-auth";
+import { assertCollaboratorAdmin, assertCollaboratorMember, isCollaboratorPublisher } from "./collaborator-auth";
 import { verifyIdentityUcan, type IdentityUcanOp } from "./identity-ucan";
 
 export type GateAbilitySegment = "ADMIN" | "INVITE" | "REVOKE" | "AGENT_EDIT";
@@ -110,6 +110,12 @@ export const assertIssuerIsOnChainOwner = async (
   anchorRef: GateAnchorRef,
   message: string
 ): Promise<void> => {
+  // A v2 doc before its chain write has no file owner to read (TEC-3404): the token must
+  // have carried the actor address. readOnChainOwnerDid refuses too; this keeps the
+  // rule visible where the fallback is chosen.
+  if (anchorRef.fileId === undefined) {
+    return throwError({ code: 403, message: GateErrorCode.ACTOR_ADDRESS_REQUIRED });
+  }
   const ownerDid = await readOnChainOwnerDid(anchorRef);
   if (issuerDid !== ownerDid) {
     throwError({ code: 403, message });
@@ -122,7 +128,7 @@ export const assertIssuerIsOnChainOwner = async (
  * against on-chain collaboratorKeys, so a forged address can only ever be the
  * caller's own. Returns undefined when absent (old clients → owner-only fallback).
  */
-const extractActorAddress = (
+export const extractActorAddress = (
   facts: Record<string, unknown>[]
 ): string | undefined => {
   for (const fact of facts) {
@@ -155,6 +161,8 @@ const assertActorIsCollaborator = async (
 ): Promise<void> => {
   const actorAddress = extractActorAddress(facts);
   if (!actorAddress) {
+    // readOnChainOwnerDid refuses with ACTOR_ADDRESS_REQUIRED when there is no file id to
+    // read an owner from (a v2 doc before its chain write, TEC-3404).
     await assertIssuerIsOnChainOwner(issuerDid, anchorRef, GateErrorCode.NOT_DOC_OWNER);
     return;
   }
@@ -168,21 +176,25 @@ const assertDocAdmin = async (
 ): Promise<Hex | null> => {
   const proxy = await readCollaboratorProxy(anchorRef);
   if (proxy) {
-    await assertCollaboratorAdmin(proxy, issuerDid, anchorRef);
+    await assertCollaboratorAdmin(proxy, issuerDid, anchorRef, extractActorAddress(facts));
     return proxy;
   }
   await assertActorIsCollaborator(issuerDid, facts, anchorRef);
   return null;
 };
 
-/** INVITE voucher issuer: canAdmin in a Collaborator workspace, otherwise today's checks. */
+/**
+ * INVITE voucher issuer: canAdmin in a Collaborator workspace, otherwise today's checks.
+ * Without a file id (v2, TEC-3404) the voucher must carry the actor address: a live member
+ * in a Collaborator workspace, a current portal collaborator elsewhere.
+ */
 export const assertVoucherIssuerAuthorized = async (
   issuerDid: string,
   anchorRef: GateAnchorRef,
   actorAddress?: string
 ): Promise<void> => {
   const proxy = await readCollaboratorProxy(anchorRef);
-  if (proxy) return assertCollaboratorAdmin(proxy, issuerDid, anchorRef);
+  if (proxy) return assertCollaboratorAdmin(proxy, issuerDid, anchorRef, actorAddress);
   if (actorAddress) {
     return assertIssuerIsPortalCollaborator(issuerDid, anchorRef, actorAddress, GateErrorCode.NOT_DOC_OWNER);
   }
@@ -220,6 +232,11 @@ export const assertRegisterAuthorized = async (
     await assertActorIsCollaborator(issuerDid, facts, anchorRef);
     return { issuerDid, collaborator: false };
   }
+  if (anchorRef.fileId === undefined) {
+    // v2 before the chain write: a live member (the publisher lane is per file).
+    await assertCollaboratorMember(proxy, issuerDid, extractActorAddress(facts));
+    return { issuerDid, collaborator: true };
+  }
   if (await readCanAdmin(proxy, anchorRef.fileId, issuerDid)) return { issuerDid, collaborator: true };
   if (ifAbsent && (await isCollaboratorPublisher(proxy, issuerDid, anchorRef))) {
     return { issuerDid, collaborator: true };
@@ -240,6 +257,10 @@ export const assertShareAuthorized = async (
   const proxy = await readCollaboratorProxy(doc.anchorRef);
   if (!proxy) {
     await assertActorIsCollaborator(issuerDid, facts, doc.anchorRef);
+    return "full";
+  }
+  if (doc.anchorRef.fileId === undefined) {
+    await assertCollaboratorMember(proxy, issuerDid, extractActorAddress(facts));
     return "full";
   }
   if (await readCanAdmin(proxy, doc.anchorRef.fileId, issuerDid)) return "full";

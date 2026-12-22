@@ -1,18 +1,28 @@
 // POST /gate/register — owner-auth against the SUPPLIED anchor (no stored row
 // yet), first-writer-wins anchor pin.
+//
+// derivation "v2" (TEC-3404 server-first sharing): the doc registers with no file id
+// (shares derive from the docId), so it can hold members before its first chain write.
+// The pin is then (chainId, portal, docId), and since a docId alone could be claimed
+// from any portal, a v2 registration is accepted only when the apps coordinator's record
+// for the docId names the same portal (the app registers there first). The owner token
+// must carry the actor address (there is no file owner to fall back to), and outside a
+// Collaborator workspace the creator's identity must bind, or the call fails.
 import { Request, Response } from "express";
 import { validate, Joi } from "../middleware";
 import { throwError } from "../../infra/error-handler";
 import { GateErrorCode } from "../../infra/gate-errors";
 import { logger } from "../../logger";
 import { getGateMasterKey } from "../../infra/gate-keys";
-import { assertRegisterAuthorized, getGateGroup, registerGateDoc, verifyIdentityUcan } from "../../domain/gate";
-import type { GateAcceptedRoot, GateAnchorRef } from "../../infra/database/models";
+import { readCoordinatorRegistration } from "../../infra/coordinator/registration-reader";
+import { assertRegisterAuthorized, getGateDoc, getGateGroup, registerGateDoc, verifyIdentityUcan } from "../../domain/gate";
+import type { GateAcceptedRoot, GateAnchorRef, GateDerivation } from "../../infra/database/models";
 import { docIdField } from "./validation";
 
 const registerValidation = {
   body: Joi.object({
     docId: docIdField(),
+    derivation: Joi.string().valid("v2"),
     // .lowercase() is omitted on purpose: under convert:false it would REJECT a
     // mixed-case address rather than coerce it; the controller lowercases instead.
     anchorRef: Joi.object({
@@ -20,7 +30,12 @@ const registerValidation = {
       portalAddress: Joi.string()
         .pattern(/^0x[0-9a-fA-F]{40}$/)
         .required(),
-      fileId: Joi.number().integer().min(0).max(Number.MAX_SAFE_INTEGER).required(),
+      // v1: required. v2: absent before the chain write, set once by a later re-register.
+      fileId: Joi.number()
+        .integer()
+        .min(0)
+        .max(Number.MAX_SAFE_INTEGER)
+        .when("/derivation", { is: "v2", then: Joi.optional(), otherwise: Joi.required() }),
     }).required(),
     acceptedRoots: Joi.array()
       .items(
@@ -34,6 +49,7 @@ const registerValidation = {
     ownerUcan: Joi.string().required(),
     // Optional: binds the doc to the creator's identity contract (immutable). Legacy
     // clients omit it → the doc stays collaborator-auth only (no identity enforcement).
+    // v2 outside a Collaborator workspace: required.
     identityUcan: Joi.string(),
     // Create the row if missing; an existing same-anchor row is left untouched.
     ifAbsent: Joi.boolean(),
@@ -41,13 +57,14 @@ const registerValidation = {
 };
 
 async function registerDoc(req: Request, res: Response): Promise<void> {
-  const { docId, acceptedRoots, ownerUcan, anchorRef, identityUcan, ifAbsent } = req.body as {
+  const { docId, acceptedRoots, ownerUcan, anchorRef, identityUcan, ifAbsent, derivation } = req.body as {
     docId: string;
     acceptedRoots: GateAcceptedRoot[];
     ownerUcan: string;
     anchorRef: GateAnchorRef;
     identityUcan?: string;
     ifAbsent?: boolean;
+    derivation?: GateDerivation;
   };
 
   // Fail closed: every accepted root must reference THIS doc's own implicit group
@@ -78,8 +95,21 @@ async function registerDoc(req: Request, res: Response): Promise<void> {
   const anchor: GateAnchorRef = {
     chainId: anchorRef.chainId,
     portalAddress: anchorRef.portalAddress.toLowerCase(),
-    fileId: anchorRef.fileId,
+    ...(anchorRef.fileId === undefined ? {} : { fileId: anchorRef.fileId }),
   };
+
+  // v2: the coordinator must already name this portal for the docId. Read before any chain
+  // read, so a squat attempt costs nothing on chain. Decides, below, whether a record pinned
+  // to another portal is replaced (the coordinator moved the id to this portal).
+  let replaceForeignAnchor = false;
+  if (derivation === "v2") {
+    const registration = await readCoordinatorRegistration(docId);
+    if (!registration || registration.portal !== anchor.portalAddress) {
+      return throwError({ code: 403, message: GateErrorCode.COORDINATOR_PORTAL_MISMATCH });
+    }
+    const stored = await getGateDoc(docId);
+    replaceForeignAnchor = Boolean(stored && stored.derivation === "v2" && stored.anchorRef.portalAddress !== anchor.portalAddress);
+  }
 
   // Admin auth (or the publisher lane when ifAbsent) against the SUPPLIED anchor (no stored row yet).
   const { collaborator } = await assertRegisterAuthorized(ownerUcan, docId, anchor, ifAbsent === true);
@@ -87,7 +117,12 @@ async function registerDoc(req: Request, res: Response): Promise<void> {
   // Outside Collaborator workspaces, capture the creator's identity binding at first-write (immutable in registerGateDoc). A
   // present-but-invalid proof fails safe to no binding (the doc stays legacy) rather than
   // blocking doc creation — the creator owns the anchor, so a captured value is genuinely theirs.
+  // v2 is the exception: with no file owner on chain, the binding is the only creator proof,
+  // so a missing or unresolved one refuses the call.
   const identity = !collaborator && identityUcan ? await verifyIdentityUcan(identityUcan) : null;
+  if (!collaborator && !identity && derivation === "v2") {
+    return throwError({ code: 403, message: GateErrorCode.IDENTITY_REQUIRED });
+  }
   if (!collaborator && identityUcan && !identity) {
     // A present-but-unresolved proof means either an invalid UCAN or a transient on-chain
     // read failure. Either way the doc registers UNBOUND and the binding is immutable, so the
@@ -95,7 +130,11 @@ async function registerDoc(req: Request, res: Response): Promise<void> {
     logger.warn({ docId }, "gate/register: identityUcan present but not captured — doc registers unbound");
   }
 
-  const outcome = await registerGateDoc(docId, anchor, acceptedRoots, identity?.identityContractAddress, { ifAbsent });
+  const outcome = await registerGateDoc(docId, anchor, acceptedRoots, identity?.identityContractAddress, {
+    ifAbsent,
+    derivation,
+    replaceForeignAnchor,
+  });
   if (outcome.kind === "anchor-mismatch") {
     return throwError({
       code: 409,

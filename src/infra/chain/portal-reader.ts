@@ -57,6 +57,11 @@ export const readOnChainOwnerDid = async (anchorRef: GateAnchorRef): Promise<str
       message: GateErrorCode.CHAIN_ID_MISMATCH,
     });
   }
+  // No file id (a v2 doc before its chain write): there is no file owner to fall back to, so
+  // the caller must have named an actor address (TEC-3404).
+  if (anchorRef.fileId === undefined) {
+    throwError({ code: 403, message: GateErrorCode.ACTOR_ADDRESS_REQUIRED });
+  }
 
   const publicClient = getPublicClient();
   const portal = getAddress(anchorRef.portalAddress);
@@ -64,7 +69,7 @@ export const readOnChainOwnerDid = async (anchorRef: GateAnchorRef): Promise<str
     address: portal,
     abi: FILES_ABI,
     functionName: "files",
-    args: [BigInt(anchorRef.fileId)],
+    args: [BigInt(anchorRef.fileId as number)],
   });
   const owner = file[6];
   const ownerDid = await publicClient.readContract({
