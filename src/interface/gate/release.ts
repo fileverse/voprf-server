@@ -34,6 +34,10 @@ import { docIdField } from "./validation";
 // epoch's READ shares (view, comment), capped at their role. The removed member is pulled
 // from the group in the same update as the epoch move, so they never reach this. Edit
 // stays current-epoch only: the collab server's edit floor is unchanged.
+// A member removed at an earlier epoch and re-invited later gets the previous epoch's read
+// shares too, so they can read the blob written while they were out: a re-invite is taken
+// as trust restored. (The anonymous proof path cannot tell members apart, so the gate
+// could only narrow this by time-bounding the grace.)
 const previousEpochShares = (
   masterKey: Buffer,
   doc: GateDocRecord,

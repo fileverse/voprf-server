@@ -117,10 +117,14 @@ export const registerGateDoc = async (
     return { kind: "ok", currentEpoch: existing.currentEpoch };
   }
   const groupEntries = existing.acceptedRoots.filter((r) => r.groupRef !== docId);
+  const landing = Object.keys(fileIdLanding).length > 0;
   const updated = await GateDoc.findOneAndUpdate(
-    { docId },
+    // A landing is pinned to "no file id yet", so two concurrent landings cannot both win.
+    { docId, ...(landing ? { "anchorRef.fileId": { $exists: false } } : {}) },
     { $set: { ...(ifAbsent ? {} : { acceptedRoots: [...docOwnRoots, ...groupEntries] }), ...fileIdLanding } },
     { new: true }
   ).lean<GateDocRecord | null>();
+  // Lost the landing race: the caller re-reads and must match the file id that landed.
+  if (landing && !updated) return { kind: "anchor-mismatch" };
   return { kind: "ok", currentEpoch: updated ? updated.currentEpoch : existing.currentEpoch };
 };

@@ -43,7 +43,7 @@ describe("register v2", () => {
     gate.registerGateDoc.mockResolvedValue({ kind: "ok", currentEpoch: 0 });
     gate.verifyIdentityUcan.mockResolvedValue({ identityContractAddress: "creator" });
     gate.assertRegisterAuthorized.mockResolvedValue({ issuerDid: "did", collaborator: false });
-    coordinator.readCoordinatorRegistration.mockResolvedValue({ portal: PORTAL_LC });
+    coordinator.readCoordinatorRegistration.mockResolvedValue({ portal: PORTAL_LC, fileId: null });
   });
 
   it("registers with no file id, the derivation, and the identity binding", async () => {
@@ -101,9 +101,32 @@ describe("register v2", () => {
     expect(gate.registerGateDoc.mock.calls[0][4]).toMatchObject({ replaceForeignAnchor: false });
   });
 
-  it("a later re-register may carry the file id", async () => {
+  it("a later re-register may land the file id only when the coordinator names the same one", async () => {
+    gate.getGateDoc.mockResolvedValue({ docId: "doc", derivation: "v2", anchorRef: { chainId: 100, portalAddress: PORTAL_LC } });
+    await expect(handle(body({ anchorRef: { chainId: 100, portalAddress: PORTAL, fileId: 9 } }), response)).rejects.toMatchObject({
+      code: 403,
+      message: GateErrorCode.COORDINATOR_PORTAL_MISMATCH,
+    });
+    coordinator.readCoordinatorRegistration.mockResolvedValue({ portal: PORTAL_LC, fileId: 10 });
+    await expect(handle(body({ anchorRef: { chainId: 100, portalAddress: PORTAL, fileId: 9 } }), response)).rejects.toMatchObject({ code: 403 });
+    expect(gate.registerGateDoc).not.toHaveBeenCalled();
+    coordinator.readCoordinatorRegistration.mockResolvedValue({ portal: PORTAL_LC, fileId: 9 });
     await handle(body({ anchorRef: { chainId: 100, portalAddress: PORTAL, fileId: 9 } }), response);
     expect(gate.registerGateDoc.mock.calls[0][1]).toEqual({ chainId: 100, portalAddress: PORTAL_LC, fileId: 9 });
+  });
+
+  it("once the file id has landed, a re-register without it is authorized by the landed file id", async () => {
+    gate.getGateDoc.mockResolvedValue({ docId: "doc", derivation: "v2", anchorRef: { chainId: 100, portalAddress: PORTAL_LC, fileId: 9 } });
+    await handle(body(), response);
+    expect(gate.assertRegisterAuthorized).toHaveBeenCalledWith("token", "doc", { chainId: 100, portalAddress: PORTAL_LC, fileId: 9 }, false);
+    // The landed file id is stored already; the domain receives the body's anchor and pins nothing new.
+    expect(gate.registerGateDoc.mock.calls[0][1]).toEqual({ chainId: 100, portalAddress: PORTAL_LC });
+  });
+
+  it("a landed file id restated in the body needs no coordinator agreement", async () => {
+    gate.getGateDoc.mockResolvedValue({ docId: "doc", derivation: "v2", anchorRef: { chainId: 100, portalAddress: PORTAL_LC, fileId: 9 } });
+    await handle(body({ anchorRef: { chainId: 100, portalAddress: PORTAL, fileId: 9 } }), response);
+    expect(gate.registerGateDoc).toHaveBeenCalled();
   });
 
   it("v1 requests are untouched: no coordinator read, no identity requirement", async () => {

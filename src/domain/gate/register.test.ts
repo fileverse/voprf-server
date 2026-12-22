@@ -172,17 +172,23 @@ describe("registerGateDoc v2 (no file id, TEC-3404)", () => {
     const out = await registerGateDoc("doc-1", { ...v2Anchor, fileId: 9 }, roots, undefined, { derivation: "v2" });
     expect(out).toEqual({ kind: "ok", currentEpoch: 2 });
     expect(findOneAndUpdate).toHaveBeenCalledWith(
-      { docId: "doc-1" },
+      { docId: "doc-1", "anchorRef.fileId": { $exists: false } },
       { $set: { acceptedRoots: [...roots, { groupRef: "grp", role: "edit" }], "anchorRef.fileId": 9 } },
       { new: true }
     );
+  });
+
+  it("a landing that loses the race is an anchor mismatch, so the caller re-reads the pinned file id", async () => {
+    findOneLean.mockResolvedValue({ docId: "doc-1", anchorRef: v2Anchor, acceptedRoots: roots, currentEpoch: 2, derivation: "v2" });
+    findOneAndUpdateLean.mockResolvedValue(null);
+    expect(await registerGateDoc("doc-1", { ...v2Anchor, fileId: 9 }, roots, undefined, { derivation: "v2" })).toEqual({ kind: "anchor-mismatch" });
   });
 
   it("ifAbsent on a v2 record still lands the file id, and nothing else", async () => {
     findOneLean.mockResolvedValue({ docId: "doc-1", anchorRef: v2Anchor, acceptedRoots: roots, currentEpoch: 2, derivation: "v2" });
     findOneAndUpdateLean.mockResolvedValue({ currentEpoch: 2 });
     await registerGateDoc("doc-1", { ...v2Anchor, fileId: 9 }, roots, undefined, { derivation: "v2", ifAbsent: true });
-    expect(findOneAndUpdate).toHaveBeenCalledWith({ docId: "doc-1" }, { $set: { "anchorRef.fileId": 9 } }, { new: true });
+    expect(findOneAndUpdate).toHaveBeenCalledWith({ docId: "doc-1", "anchorRef.fileId": { $exists: false } }, { $set: { "anchorRef.fileId": 9 } }, { new: true });
   });
 
   it("a landed file id is pinned: another file id is an anchor mismatch", async () => {

@@ -12,6 +12,8 @@ export interface CoordinatorRegistration {
   /** lowercase 0x portal address */
   portal: string;
   scope?: string;
+  /** the doc's on-chain file id once the coordinator has seen its chain write, else null */
+  fileId: number | null;
 }
 
 const TIMEOUT_MS = 5_000;
@@ -39,9 +41,10 @@ export const readCoordinatorRegistration = async (docId: string): Promise<Coordi
     logger.warn({ docId, status: response.status }, "coordinator registration read refused");
     return throwError({ code: 503, message: GateErrorCode.UPSTREAM_UNAVAILABLE });
   }
-  const body = (await response.json().catch(() => null)) as { portal?: unknown; scope?: unknown } | null;
+  const body = (await response.json().catch(() => null)) as { portal?: unknown; scope?: unknown; fileId?: unknown } | null;
   if (!body || typeof body.portal !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(body.portal)) {
     return throwError({ code: 503, message: GateErrorCode.UPSTREAM_UNAVAILABLE });
   }
-  return { portal: body.portal.toLowerCase(), ...(typeof body.scope === "string" ? { scope: body.scope } : {}) };
+  const fileId = Number.isSafeInteger(body.fileId) && (body.fileId as number) >= 0 ? (body.fileId as number) : null;
+  return { portal: body.portal.toLowerCase(), fileId, ...(typeof body.scope === "string" ? { scope: body.scope } : {}) };
 };

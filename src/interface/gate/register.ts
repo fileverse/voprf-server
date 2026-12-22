@@ -102,17 +102,27 @@ async function registerDoc(req: Request, res: Response): Promise<void> {
   // read, so a squat attempt costs nothing on chain. Decides, below, whether a record pinned
   // to another portal is replaced (the coordinator moved the id to this portal).
   let replaceForeignAnchor = false;
+  // The anchor the admin check runs against: the supplied one, except that a v2 record whose file id has
+  // landed is checked by that file id even when the body omits it (a member is not an admin after landing).
+  let authAnchor: GateAnchorRef = anchor;
   if (derivation === "v2") {
     const registration = await readCoordinatorRegistration(docId);
     if (!registration || registration.portal !== anchor.portalAddress) {
       return throwError({ code: 403, message: GateErrorCode.COORDINATOR_PORTAL_MISMATCH });
     }
     const stored = await getGateDoc(docId);
-    replaceForeignAnchor = Boolean(stored && stored.derivation === "v2" && stored.anchorRef.portalAddress !== anchor.portalAddress);
+    const sameRecord = Boolean(stored && stored.derivation === "v2" && stored.anchorRef.portalAddress === anchor.portalAddress);
+    replaceForeignAnchor = Boolean(stored && stored.derivation === "v2" && !sameRecord);
+    if (sameRecord && stored?.anchorRef.fileId !== undefined) authAnchor = { ...anchor, fileId: stored.anchorRef.fileId };
+    // A file id lands only when the coordinator, which watched the chain write, names the same one:
+    // otherwise any admin could pin a file of their own and own the doc for good.
+    if (anchor.fileId !== undefined && (sameRecord ? stored?.anchorRef.fileId === undefined : true) && registration.fileId !== anchor.fileId) {
+      return throwError({ code: 403, message: GateErrorCode.COORDINATOR_PORTAL_MISMATCH });
+    }
   }
 
   // Admin auth (or the publisher lane when ifAbsent) against the SUPPLIED anchor (no stored row yet).
-  const { collaborator } = await assertRegisterAuthorized(ownerUcan, docId, anchor, ifAbsent === true);
+  const { collaborator } = await assertRegisterAuthorized(ownerUcan, docId, authAnchor, ifAbsent === true);
 
   // Outside Collaborator workspaces, capture the creator's identity binding at first-write (immutable in registerGateDoc). A
   // present-but-invalid proof fails safe to no binding (the doc stays legacy) rather than

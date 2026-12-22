@@ -17,8 +17,12 @@ describe("readCoordinatorRegistration", () => {
   });
 
   it("returns the lowercased portal from the coordinator's registration route", async () => {
-    fetchMock.mockResolvedValue({ status: 200, ok: true, json: async () => ({ portal: "0x00000000000000000000000000000000000000AA", scope: "personal" }) });
-    await expect(readCoordinatorRegistration("doc/1")).resolves.toEqual({ portal: "0x00000000000000000000000000000000000000aa", scope: "personal" });
+    fetchMock.mockResolvedValue({ status: 200, ok: true, json: async () => ({ portal: "0x00000000000000000000000000000000000000AA", scope: "personal", fileId: null }) });
+    await expect(readCoordinatorRegistration("doc/1")).resolves.toEqual({ portal: "0x00000000000000000000000000000000000000aa", scope: "personal", fileId: null });
+    fetchMock.mockResolvedValue({ status: 200, ok: true, json: async () => ({ portal: "0x00000000000000000000000000000000000000aa", fileId: 9 }) });
+    await expect(readCoordinatorRegistration("doc")).resolves.toEqual({ portal: "0x00000000000000000000000000000000000000aa", fileId: 9 });
+    fetchMock.mockResolvedValue({ status: 200, ok: true, json: async () => ({ portal: "0x00000000000000000000000000000000000000aa", fileId: "9" }) });
+    await expect(readCoordinatorRegistration("doc")).resolves.toMatchObject({ fileId: null });
     expect(fetchMock.mock.calls[0][0]).toBe("https://coordinator.test/link/doc%2F1/registration");
   });
 
