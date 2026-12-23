@@ -162,6 +162,49 @@ describe("register v2", () => {
     expect(gate.registerGateDoc).toHaveBeenCalled();
   });
 
+  it("an old build's v1 request on a v2 record runs the v2 re-register path: the file id lands when the coordinator names it", async () => {
+    gate.getGateDoc.mockResolvedValue({ docId: "doc", derivation: "v2", anchorRef: { chainId: 100, portalAddress: PORTAL_LC } });
+    coordinator.readCoordinatorRegistration.mockResolvedValue({ portal: PORTAL_LC, fileId: 9, owner: BY_IDENTITY, claimSettled: true });
+    await handle(body({ derivation: undefined, anchorRef: { chainId: 100, portalAddress: PORTAL, fileId: 9 } }), response);
+    expect(coordinator.readCoordinatorRegistration).toHaveBeenCalledWith("doc");
+    expect(gate.registerGateDoc).toHaveBeenCalledWith(
+      "doc",
+      { chainId: 100, portalAddress: PORTAL_LC, fileId: 9 },
+      expect.anything(),
+      CREATOR,
+      { ifAbsent: undefined, derivation: "v2", replaceForeignAnchor: false }
+    );
+    expect(json).toHaveBeenCalledWith({ currentEpoch: 0 });
+  });
+
+  it("an old build's v1 request on a v2 record keeps the v2 checks: another file id, or no identity proof, is refused", async () => {
+    gate.getGateDoc.mockResolvedValue({ docId: "doc", derivation: "v2", anchorRef: { chainId: 100, portalAddress: PORTAL_LC } });
+    coordinator.readCoordinatorRegistration.mockResolvedValue({ portal: PORTAL_LC, fileId: 10, owner: BY_IDENTITY, claimSettled: true });
+    await expect(handle(body({ derivation: undefined, anchorRef: { chainId: 100, portalAddress: PORTAL, fileId: 9 } }), response)).rejects.toMatchObject({
+      code: 403,
+      message: GateErrorCode.COORDINATOR_PORTAL_MISMATCH,
+    });
+    coordinator.readCoordinatorRegistration.mockResolvedValue({ portal: PORTAL_LC, fileId: 9, owner: BY_IDENTITY, claimSettled: true });
+    await expect(
+      handle(body({ derivation: undefined, identityUcan: undefined, anchorRef: { chainId: 100, portalAddress: PORTAL, fileId: 9 } }), response)
+    ).rejects.toMatchObject({ code: 403, message: GateErrorCode.IDENTITY_REQUIRED });
+    expect(gate.registerGateDoc).not.toHaveBeenCalled();
+  });
+
+  it("a landed v2 record takes an old build's v1 request that restates the landed file id, and refuses another", async () => {
+    gate.getGateDoc.mockResolvedValue({ docId: "doc", derivation: "v2", anchorRef: { chainId: 100, portalAddress: PORTAL_LC, fileId: 9 } });
+    gate.registerGateDoc.mockResolvedValue({ kind: "anchor-mismatch" });
+    await expect(handle(body({ derivation: undefined, anchorRef: { chainId: 100, portalAddress: PORTAL, fileId: 8 } }), response)).rejects.toMatchObject({
+      code: 409,
+      message: GateErrorCode.ANCHOR_MISMATCH,
+    });
+    expect(gate.registerGateDoc.mock.calls[0][4]).toMatchObject({ derivation: "v2" });
+    gate.registerGateDoc.mockResolvedValue({ kind: "ok", currentEpoch: 2 });
+    await handle(body({ derivation: undefined, anchorRef: { chainId: 100, portalAddress: PORTAL, fileId: 9 } }), response);
+    expect(gate.assertRegisterAuthorized).toHaveBeenLastCalledWith("token", "doc", { chainId: 100, portalAddress: PORTAL_LC, fileId: 9 }, false, undefined);
+    expect(json).toHaveBeenCalledWith({ currentEpoch: 2 });
+  });
+
   it("v1 requests are untouched: no coordinator read, no identity requirement", async () => {
     await handle(body({ derivation: undefined, identityUcan: undefined, anchorRef: { chainId: 100, portalAddress: PORTAL, fileId: 3 } }), response);
     expect(coordinator.readCoordinatorRegistration).not.toHaveBeenCalled();
