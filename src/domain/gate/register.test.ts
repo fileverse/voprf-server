@@ -140,3 +140,110 @@ describe("registerGateDoc", () => {
     expect(findOneAndUpdate).not.toHaveBeenCalled();
   });
 });
+
+describe("registerGateDoc v2 (no file id, TEC-3404)", () => {
+  const v2Anchor = { chainId: 100, portalAddress: "0xabc" };
+  const roots = [{ groupRef: "doc-1", role: "view" }];
+
+  beforeEach(() => vi.clearAllMocks());
+
+  it("creates a v2 record without a file id and with the derivation", async () => {
+    findOneLean.mockResolvedValue(null);
+    create.mockResolvedValue({});
+    const out = await registerGateDoc("doc-1", v2Anchor, roots, "0xCreator", { derivation: "v2" });
+    expect(out).toEqual({ kind: "ok", currentEpoch: 0 });
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({ anchorRef: { chainId: 100, portalAddress: "0xabc" }, derivation: "v2", ownerIdentityContract: "0xcreator" })
+    );
+    expect(create.mock.calls[0][0].anchorRef).not.toHaveProperty("fileId");
+  });
+
+  it("a v1 record refuses a v2 request, and a v2 record refuses a v1 request", async () => {
+    findOneLean.mockResolvedValue({ docId: "doc-1", anchorRef: anchor, acceptedRoots: [], currentEpoch: 1 });
+    expect(await registerGateDoc("doc-1", v2Anchor, roots, undefined, { derivation: "v2" })).toEqual({ kind: "anchor-mismatch" });
+    findOneLean.mockResolvedValue({ docId: "doc-1", anchorRef: v2Anchor, acceptedRoots: [], currentEpoch: 1, derivation: "v2" });
+    expect(await registerGateDoc("doc-1", anchor, roots)).toEqual({ kind: "anchor-mismatch" });
+    expect(findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it("a v2 re-register on the same portal refreshes the roots, and the file id lands once", async () => {
+    findOneLean.mockResolvedValue({ docId: "doc-1", anchorRef: v2Anchor, acceptedRoots: [{ groupRef: "grp", role: "edit" }], currentEpoch: 2, derivation: "v2" });
+    findOneAndUpdateLean.mockResolvedValue({ currentEpoch: 2 });
+    const out = await registerGateDoc("doc-1", { ...v2Anchor, fileId: 9 }, roots, undefined, { derivation: "v2" });
+    expect(out).toEqual({ kind: "ok", currentEpoch: 2 });
+    expect(findOneAndUpdate).toHaveBeenCalledWith(
+      { docId: "doc-1", "anchorRef.fileId": { $exists: false } },
+      { $set: { acceptedRoots: [...roots, { groupRef: "grp", role: "edit" }], "anchorRef.fileId": 9 } },
+      { new: true }
+    );
+  });
+
+  it("a landing that loses the race is an anchor mismatch, so the caller re-reads the pinned file id", async () => {
+    findOneLean.mockResolvedValue({ docId: "doc-1", anchorRef: v2Anchor, acceptedRoots: roots, currentEpoch: 2, derivation: "v2" });
+    findOneAndUpdateLean.mockResolvedValue(null);
+    expect(await registerGateDoc("doc-1", { ...v2Anchor, fileId: 9 }, roots, undefined, { derivation: "v2" })).toEqual({ kind: "anchor-mismatch" });
+  });
+
+  it("ifAbsent on a v2 record still lands the file id, and nothing else", async () => {
+    findOneLean.mockResolvedValue({ docId: "doc-1", anchorRef: v2Anchor, acceptedRoots: roots, currentEpoch: 2, derivation: "v2" });
+    findOneAndUpdateLean.mockResolvedValue({ currentEpoch: 2 });
+    await registerGateDoc("doc-1", { ...v2Anchor, fileId: 9 }, roots, undefined, { derivation: "v2", ifAbsent: true });
+    expect(findOneAndUpdate).toHaveBeenCalledWith({ docId: "doc-1", "anchorRef.fileId": { $exists: false } }, { $set: { "anchorRef.fileId": 9 } }, { new: true });
+  });
+
+  it("a landed file id is pinned: another file id is an anchor mismatch", async () => {
+    findOneLean.mockResolvedValue({ docId: "doc-1", anchorRef: { ...v2Anchor, fileId: 9 }, acceptedRoots: roots, currentEpoch: 2, derivation: "v2" });
+    expect(await registerGateDoc("doc-1", { ...v2Anchor, fileId: 10 }, roots, undefined, { derivation: "v2" })).toEqual({ kind: "anchor-mismatch" });
+    expect(await registerGateDoc("doc-1", v2Anchor, roots, undefined, { derivation: "v2" })).toMatchObject({ kind: "ok" });
+  });
+
+  it("another portal is a mismatch unless the coordinator moved the id there, then the record is replaced whole from the next epoch", async () => {
+    const foreign = { docId: "doc-1", anchorRef: { chainId: 100, portalAddress: "0xdef" }, acceptedRoots: roots, currentEpoch: 4, members: ["1"], derivation: "v2", evictions: [{ epoch: 2, handles: ["h"] }] };
+    findOneLean.mockResolvedValue(foreign);
+    expect(await registerGateDoc("doc-1", v2Anchor, roots, "0xCreator", { derivation: "v2" })).toEqual({ kind: "anchor-mismatch" });
+    expect(findOneAndUpdate).not.toHaveBeenCalled();
+
+    findOneAndUpdateLean.mockResolvedValue({ currentEpoch: 5 });
+    const out = await registerGateDoc("doc-1", v2Anchor, roots, "0xCreator", { derivation: "v2", replaceForeignAnchor: true });
+    // The epoch continues: the collab server's edit floor for the room only goes up.
+    expect(out).toEqual({ kind: "ok", currentEpoch: 5 });
+    expect(findOneAndUpdate).toHaveBeenCalledWith(
+      { docId: "doc-1", "anchorRef.portalAddress": "0xdef", currentEpoch: 4 },
+      {
+        $set: {
+          anchorRef: v2Anchor,
+          acceptedRoots: roots,
+          currentEpoch: 5,
+          members: [],
+          bindings: [],
+          revokedIdHashes: [],
+          reinstatedAtEpoch: {},
+          evictions: [],
+          derivation: "v2",
+          ownerIdentityContract: "0xcreator",
+        },
+        $unset: { ownerAddress: "" },
+      },
+      { new: true }
+    );
+  });
+
+  it("a takeover also replaces a v1 record on another portal, and stores the owning member in a Collaborator workspace", async () => {
+    findOneLean.mockResolvedValue({ docId: "doc-1", anchorRef: { chainId: 100, portalAddress: "0xdef", fileId: 7 }, acceptedRoots: roots, currentEpoch: 0, members: [] });
+    findOneAndUpdateLean.mockResolvedValue({ currentEpoch: 1 });
+    const out = await registerGateDoc("doc-1", v2Anchor, roots, undefined, { derivation: "v2", replaceForeignAnchor: true, ownerAddress: "0xMEMBER" });
+    expect(out).toEqual({ kind: "ok", currentEpoch: 1 });
+    expect(findOneAndUpdate).toHaveBeenCalledWith(
+      { docId: "doc-1", "anchorRef.portalAddress": "0xdef", currentEpoch: 0 },
+      expect.objectContaining({
+        $set: expect.objectContaining({ currentEpoch: 1, derivation: "v2", ownerAddress: "0xmember" }),
+        $unset: { ownerIdentityContract: "" },
+      }),
+      { new: true }
+    );
+    // Without the takeover flag a v1 record still refuses a v2 request.
+    findOneAndUpdate.mockClear();
+    expect(await registerGateDoc("doc-1", v2Anchor, roots, undefined, { derivation: "v2" })).toEqual({ kind: "anchor-mismatch" });
+    expect(findOneAndUpdate).not.toHaveBeenCalled();
+  });
+});

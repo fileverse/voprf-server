@@ -20,6 +20,13 @@ export const COLLABORATOR_ABI = [
     type: "function",
   },
   {
+    inputs: [{ internalType: "address", name: "member", type: "address" }],
+    name: "isMember",
+    outputs: [{ internalType: "bool", name: "", type: "bool" }],
+    stateMutability: "view",
+    type: "function",
+  },
+  {
     inputs: [{ internalType: "address", name: "memberOrAgent", type: "address" }],
     name: "didOf",
     outputs: [{ internalType: "string", name: "", type: "string" }],

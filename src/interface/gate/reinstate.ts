@@ -32,7 +32,7 @@ async function reinstateMember(req: Request, res: Response): Promise<void> {
   if (!doc)
     return throwError({ code: 404, message: GateErrorCode.DOC_NOT_REGISTERED });
 
-  const collaboratorProxy = await assertCollaboratorAuthorized(ownerUcan, docId, doc.anchorRef);
+  const collaboratorProxy = await assertCollaboratorAuthorized(ownerUcan, docId, doc.anchorRef, doc.ownerAddress);
   await assertDocOwnerIdentity(identityUcan, doc, collaboratorProxy);
 
   const outcome = await reinstateGateMember(docId, idHash);

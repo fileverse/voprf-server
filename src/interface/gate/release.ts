@@ -13,7 +13,7 @@ import {
   assertProofValid,
   assertRootInSet,
   consumeGateNonce,
-  deriveGateShare,
+  deriveDocShare,
   deriveEditHandle,
   getGateDoc,
   isEditMember,
@@ -24,8 +24,31 @@ import {
   resolveAcceptedRoots,
   verifyEditSignatureAndDeriveCommitment,
 } from "../../domain/gate";
-import type { EddsaSignature } from "../../domain/gate";
+import type { EddsaSignature, GateRole } from "../../domain/gate";
+import type { GateDocRecord } from "../../infra/database/models";
 import { docIdField } from "./validation";
+
+// TEC-3404 grace: an owner's removal moves the epoch at the gate before the re-encrypted
+// blob is pushed, and a tab that dies in between leaves members on the previous epoch's
+// blob. So a member who proves membership of the CURRENT group also gets the previous
+// epoch's READ shares (view, comment), capped at their role. The removed member is pulled
+// from the group in the same update as the epoch move, so they never reach this. Edit
+// stays current-epoch only: the collab server's edit floor is unchanged.
+// A member removed at an earlier epoch and re-invited later gets the previous epoch's read
+// shares too, so they can read the blob written while they were out: a re-invite is taken
+// as trust restored. (The anonymous proof path cannot tell members apart, so the gate
+// could only narrow this by time-bounding the grace.)
+const previousEpochShares = (
+  masterKey: Buffer,
+  doc: GateDocRecord,
+  role: GateRole
+): { previous: { epoch: number; shares: { view: string; comment?: string } } } | Record<string, never> => {
+  if (doc.currentEpoch === 0) return {};
+  const epoch = doc.currentEpoch - 1;
+  const shares: { view: string; comment?: string } = { view: deriveDocShare(masterKey, doc, epoch, "view") };
+  if (role === "comment" || role === "edit") shares.comment = deriveDocShare(masterKey, doc, epoch, "comment");
+  return { previous: { epoch, shares } };
+};
 
 const releaseValidation = {
   body: Joi.object({
@@ -69,15 +92,15 @@ async function releaseGateShare(req: Request, res: Response): Promise<void> {
     }
 
     const shares = {
-      view: deriveGateShare(masterKey, doc.anchorRef, doc.currentEpoch, "view"),
-      comment: deriveGateShare(masterKey, doc.anchorRef, doc.currentEpoch, "comment"),
-      edit: deriveGateShare(masterKey, doc.anchorRef, doc.currentEpoch, "edit"),
+      view: deriveDocShare(masterKey, doc, doc.currentEpoch, "view"),
+      comment: deriveDocShare(masterKey, doc, doc.currentEpoch, "comment"),
+      edit: deriveDocShare(masterKey, doc, doc.currentEpoch, "edit"),
     };
     const editHandle = deriveEditHandle(commitment, docId);
 
     const editUcan = await mintEditUcan({ docId, editHandle, epoch: doc.currentEpoch });
 
-    res.json({ shares, ...(editUcan ? { editUcan, editHandle } : {}) });
+    res.json({ shares, ...(editUcan ? { editUcan, editHandle } : {}), ...previousEpochShares(masterKey, doc, "edit") });
     return;
   }
 
@@ -103,20 +126,20 @@ async function releaseGateShare(req: Request, res: Response): Promise<void> {
 
   // Bundle by hierarchy (edit ⊇ comment ⊇ view), derived at the gate's OWN currentEpoch.
   const shares: { view: string; comment?: string; edit?: string } = {
-    view: deriveGateShare(masterKey, doc.anchorRef, doc.currentEpoch, "view"),
+    view: deriveDocShare(masterKey, doc, doc.currentEpoch, "view"),
   };
   if (matchedEntry.role === "comment" || matchedEntry.role === "edit") {
-    shares.comment = deriveGateShare(masterKey, doc.anchorRef, doc.currentEpoch, "comment");
+    shares.comment = deriveDocShare(masterKey, doc, doc.currentEpoch, "comment");
   }
 
   // Edit match: derive the edit share (roomKey unwrap). No admission UCAN on the anonymous
   // path — collab write admission requires the signature-identified /release, which mints
   // the per-actor editHandle UCAN.
   if (matchedEntry.role === "edit") {
-    shares.edit = deriveGateShare(masterKey, doc.anchorRef, doc.currentEpoch, "edit");
+    shares.edit = deriveDocShare(masterKey, doc, doc.currentEpoch, "edit");
   }
 
-  res.json({ shares });
+  res.json({ shares, ...previousEpochShares(masterKey, doc, matchedEntry.role) });
 }
 
 // convert:false: uniform with the other gate schemas.

@@ -10,8 +10,6 @@ import { GateErrorCode } from "../../infra/gate-errors";
 import {
   assertDocOwnerIdentity,
   assertRevokeAuthorized,
-  deriveAgentEditHandle,
-  deriveEditHandle,
   getGateDoc,
   revokeGateMember,
 } from "../../domain/gate";
@@ -45,11 +43,13 @@ async function revokeMember(req: Request, res: Response): Promise<void> {
 
   // The gate's default when the flag is absent; the op-scoped facts restate the resolved value.
   const denylist = addToDenylist ?? true;
-  const { capability, proxy } = await assertRevokeAuthorized(ownerUcan, docId, doc.anchorRef, {
-    idHash,
-    epoch,
-    addToDenylist: denylist,
-  });
+  const { capability, proxy } = await assertRevokeAuthorized(
+    ownerUcan,
+    docId,
+    doc.anchorRef,
+    { idHash, epoch, addToDenylist: denylist },
+    doc.ownerAddress
+  );
   await assertDocOwnerIdentity(identityUcan, doc, proxy, { docId, idHash, epoch });
 
   const outcome = await revokeGateMember(docId, idHash, epoch, denylist, capability);
@@ -70,11 +70,7 @@ async function revokeMember(req: Request, res: Response): Promise<void> {
       message: GateErrorCode.REINSTATED_SINCE,
     });
   }
-  const evictedHandles =
-    outcome.kind === "ok" && outcome.wasEdit && outcome.commitment
-      ? [deriveEditHandle(outcome.commitment, docId), deriveAgentEditHandle(outcome.commitment, docId)]
-      : [];
-  res.json({ evictedHandles });
+  res.json({ evictedHandles: outcome.kind === "ok" ? outcome.evictedHandles : [] });
 }
 
 // convert:false: epoch must arrive as a JSON number.

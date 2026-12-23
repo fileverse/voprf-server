@@ -65,6 +65,15 @@ export const readDidOf = (proxy: Hex, memberOrAgent: Hex): Promise<string> =>
     args: [memberOrAgent],
   });
 
+/** A live member of the workspace (the per-file canAdmin needs a file id; this is the check before one exists). */
+export const readIsMember = (proxy: Hex, member: Hex): Promise<boolean> =>
+  getPublicClient().readContract({
+    address: proxy,
+    abi: COLLABORATOR_ABI,
+    functionName: "isMember",
+    args: [member],
+  });
+
 export const readAgentOf = async (
   proxy: Hex,
   agent: Hex

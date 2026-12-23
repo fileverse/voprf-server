@@ -38,6 +38,18 @@ export const GateErrorCode = {
   WORKSPACE_MISMATCH: "WORKSPACE_MISMATCH",
   AGENT_NOT_ACTIVE: "AGENT_NOT_ACTIVE",
   INVALID_AGENT_PROOF: "INVALID_AGENT_PROOF",
+  /** a v2 doc (no file id) has no on-chain file owner to fall back to: the token or
+   *  voucher must carry the actor address (TEC-3404). */
+  ACTOR_ADDRESS_REQUIRED: "ACTOR_ADDRESS_REQUIRED",
+  /** a v2 registration outside a Collaborator workspace must bind the creator's identity. */
+  IDENTITY_REQUIRED: "IDENTITY_REQUIRED",
+  /** the apps coordinator has no record for this docId on the caller's portal, so a v2
+   *  registration (keyed by docId alone) could be a squat. Register there first. */
+  COORDINATOR_PORTAL_MISMATCH: "COORDINATOR_PORTAL_MISMATCH",
+  /** the apps coordinator refused the registration read (a 400): the id is not one it serves. */
+  COORDINATOR_REFUSED: "COORDINATOR_REFUSED",
+  /** v2 takeover refused while the coordinator's claim is still being re-checked; retry later. */
+  CLAIM_PENDING: "CLAIM_PENDING",
 
   // 404
   DOC_NOT_REGISTERED: "DOC_NOT_REGISTERED",
@@ -59,6 +71,8 @@ export const GateErrorCode = {
   MASTER_KEY_NOT_CONFIGURED: "MASTER_KEY_NOT_CONFIGURED",
   EDIT_MINT_NOT_CONFIGURED: "EDIT_MINT_NOT_CONFIGURED",
   UPSTREAM_UNAVAILABLE: "UPSTREAM_UNAVAILABLE",
+  /** COORDINATOR_URL is unset, so a v2 registration cannot be cross-checked. */
+  COORDINATOR_NOT_CONFIGURED: "COORDINATOR_NOT_CONFIGURED",
 
   // 500
   SOMETHING_WENT_WRONG: "SOMETHING_WENT_WRONG",

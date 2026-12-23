@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const gate = vi.hoisted(() => ({
   assertRegisterAuthorized: vi.fn(),
+  getGateDoc: vi.fn(),
   getGateGroup: vi.fn(),
   registerGateDoc: vi.fn(),
   verifyIdentityUcan: vi.fn(),
@@ -28,6 +29,7 @@ describe("register identity binding", () => {
 
   beforeEach(() => {
     vi.resetAllMocks();
+    gate.getGateDoc.mockResolvedValue(null);
     gate.registerGateDoc.mockResolvedValue({ kind: "created", currentEpoch: 0 });
     gate.verifyIdentityUcan.mockResolvedValue({ identityContractAddress: "creator" });
   });

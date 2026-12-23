@@ -7,8 +7,6 @@ import { GateErrorCode } from "../../infra/gate-errors";
 import {
   assertCollaboratorAuthorized,
   assertDocOwnerIdentity,
-  deriveAgentEditHandle,
-  deriveEditHandle,
   getGateDoc,
   relabelMemberRole,
 } from "../../domain/gate";
@@ -36,16 +34,12 @@ async function relabelMember(req: Request, res: Response): Promise<void> {
   const doc = await getGateDoc(docId);
   if (!doc) return throwError({ code: 404, message: GateErrorCode.DOC_NOT_REGISTERED });
 
-  const collaboratorProxy = await assertCollaboratorAuthorized(ownerUcan, docId, doc.anchorRef);
+  const collaboratorProxy = await assertCollaboratorAuthorized(ownerUcan, docId, doc.anchorRef, doc.ownerAddress);
   await assertDocOwnerIdentity(identityUcan, doc, collaboratorProxy);
 
   const outcome = await relabelMemberRole(docId, idHash, newRole);
   if (outcome.kind === "unknown-doc") return throwError({ code: 404, message: GateErrorCode.DOC_NOT_REGISTERED });
-  const evictedHandles =
-    outcome.wasEdit && newRole !== "edit" && outcome.commitment
-      ? [deriveEditHandle(outcome.commitment, docId), deriveAgentEditHandle(outcome.commitment, docId)]
-      : [];
-  res.json({ evictedHandles });
+  res.json({ evictedHandles: outcome.evictedHandles });
 }
 
 export default [validate(relabelValidation, {}, { convert: false }), relabelMember];

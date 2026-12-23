@@ -2,7 +2,9 @@
 // RevokeOutcome (the controller maps it to a status); no throwError here.
 import { GateDoc } from "../../infra/database/models";
 import type { GateDocRecord } from "../../infra/database/models";
+import { deriveAgentEditHandle, deriveEditHandle } from "./edit-signature";
 import { getGateDoc } from "./get";
+import { evictionPush } from "./evictions";
 
 /** The epoch /reinstate last lifted this idHash at, if ever (lean() gives a plain object). */
 const reinstatedEpochOf = (
@@ -16,7 +18,7 @@ const reinstatedEpochOf = (
 };
 
 export type RevokeOutcome =
-  | { kind: "ok"; wasEdit: boolean; commitment?: string }
+  | { kind: "ok"; wasEdit: boolean; commitment?: string; evictedHandles: string[] }
   | { kind: "stale-epoch"; currentEpoch: number }
   /** the idHash was reinstated at or after the target epoch: this pair predates the re-invite */
   | { kind: "reinstated-since"; reinstatedAtEpoch: number }
@@ -53,12 +55,17 @@ export const revokeGateMember = async (
 
     const binding = doc.bindings.find((b) => b.idHash === idHash);
     const wasEdit = binding?.role === "edit";
+    // An editor's handles leave with the binding; keep them by epoch so a repair can
+    // evict them at the collab server when the tab that got this answer is gone.
+    const evictedHandles =
+      wasEdit && binding ? [deriveEditHandle(binding.commitment, docId), deriveAgentEditHandle(binding.commitment, docId)] : [];
     const filter: Record<string, unknown> = {
       docId,
       currentEpoch: { $lte: targetEpoch },
     };
     const update: Record<string, unknown> = {
       $set: { currentEpoch: targetEpoch },
+      ...(evictedHandles.length ? evictionPush(targetEpoch, evictedHandles) : {}),
     };
     if (binding) {
       // Pin the exact snapshot binding: a concurrent commitment swap misses → re-read.
@@ -94,7 +101,7 @@ export const revokeGateMember = async (
     }
     const result = await GateDoc.updateOne(filter, update);
     if (result.matchedCount === 1)
-      return { kind: "ok", wasEdit, commitment: binding?.commitment };
+      return { kind: "ok", wasEdit, commitment: binding?.commitment, evictedHandles };
     // Missed: epoch advanced past target, or the binding drifted — re-read decides.
   }
   throw new Error("gate: revoke contention — retry");

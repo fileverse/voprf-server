@@ -31,13 +31,14 @@ async function relabelMembersBulk(req: Request, res: Response): Promise<void> {
   const doc = await getGateDoc(docId);
   if (!doc) return throwError({ code: 404, message: GateErrorCode.DOC_NOT_REGISTERED });
 
-  const collaboratorProxy = await assertCollaboratorAuthorized(ownerUcan, docId, doc.anchorRef);
+  const collaboratorProxy = await assertCollaboratorAuthorized(ownerUcan, docId, doc.anchorRef, doc.ownerAddress);
   await assertDocOwnerIdentity(identityUcan, doc, collaboratorProxy);
 
   const outcome = await relabelMembersRole(docId, idHashes, newRole);
   if (outcome.kind === "unknown-doc") return throwError({ code: 404, message: GateErrorCode.DOC_NOT_REGISTERED });
-  // changeTier never demotes off edit (Change #1) — no eviction, but a uniform response shape.
-  res.json({ evictedHandles: [] });
+  // A commitment at edit stays at edit (a demote off edit evicts, which only /relabel records), so
+  // nothing was evicted; a uniform response shape.
+  res.json({ evictedHandles: [], skipped: outcome.skipped });
 }
 
 export default [validate(relabelBulkValidation, {}, { convert: false }), relabelMembersBulk];

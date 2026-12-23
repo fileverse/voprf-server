@@ -61,19 +61,17 @@ describe("POST /gate/revoke outcomes", () => {
 
   it("passes the verified owner capability and returns the member's and its agent's handles", async () => {
     gate.assertRevokeAuthorized.mockResolvedValue({ capability: "ADMIN", proxy: null });
+    // The domain derives the handles and records them by epoch; the route echoes them.
     gate.revokeGateMember.mockResolvedValue({
       kind: "ok",
       wasEdit: true,
       commitment: "c",
+      evictedHandles: ["h", "ah"],
     });
-    gate.deriveEditHandle.mockReturnValue("h");
-    gate.deriveAgentEditHandle.mockReturnValue("ah");
     await handle(request(), response);
     expect(gate.revokeGateMember).toHaveBeenCalledWith(
       "doc-1", request().body.idHash, 2, true, "ADMIN"
     );
-    expect(gate.deriveEditHandle).toHaveBeenCalledWith("c", "doc-1");
-    expect(gate.deriveAgentEditHandle).toHaveBeenCalledWith("c", "doc-1");
     expect(json).toHaveBeenCalledWith({ evictedHandles: ["h", "ah"] });
   });
 });
