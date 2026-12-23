@@ -36,10 +36,9 @@ async function relabelMembersBulk(req: Request, res: Response): Promise<void> {
 
   const outcome = await relabelMembersRole(docId, idHashes, newRole);
   if (outcome.kind === "unknown-doc") return throwError({ code: 404, message: GateErrorCode.DOC_NOT_REGISTERED });
-  // A member at edit is refused, not silently demoted: a demote off edit evicts, and only /relabel records that.
-  if (outcome.kind === "editor") return throwError({ code: 400, message: GateErrorCode.BULK_RELABEL_OF_EDITOR });
-  // Nobody moved off edit, so nothing was evicted; a uniform response shape.
-  res.json({ evictedHandles: [] });
+  // A commitment at edit stays at edit (a demote off edit evicts, which only /relabel records), so
+  // nothing was evicted; a uniform response shape.
+  res.json({ evictedHandles: [], skipped: outcome.skipped });
 }
 
 export default [validate(relabelBulkValidation, {}, { convert: false }), relabelMembersBulk];

@@ -54,15 +54,28 @@ describe("relabelMembersRole", () => {
     updateOne.mockResolvedValue({ matchedCount: 1 });
   });
 
-  it("refuses a member bound at edit instead of demoting them without an eviction", async () => {
+  it("skips a commitment bound at edit (it stays at edit) and relabels the rest", async () => {
     findOneLean.mockResolvedValue(doc("edit"));
-    await expect(relabelMembersRole("doc-1", ["h2", "h1"], "view")).resolves.toEqual({ kind: "editor", idHash: "h1" });
+    await expect(relabelMembersRole("doc-1", ["h2", "h1"], "view")).resolves.toEqual({ kind: "ok", skipped: ["h1"] });
+    expect(updateOne).toHaveBeenCalledWith(
+      { docId: "doc-1" },
+      { $set: { "bindings.$[elem].role": "view" } },
+      { arrayFilters: [{ "elem.commitment": { $in: ["777"] } }] }
+    );
+  });
+
+  it("a lower identifier of a commitment that also holds an edit binding is skipped too", async () => {
+    findOneLean.mockResolvedValue({
+      ...doc("edit"),
+      bindings: [...doc("edit").bindings, { idHash: "h1-low", commitment: C, role: "comment" }],
+    });
+    await expect(relabelMembersRole("doc-1", ["h1-low"], "view")).resolves.toEqual({ kind: "ok", skipped: ["h1-low"] });
     expect(updateOne).not.toHaveBeenCalled();
   });
 
   it("moves readers and commenters, commitment-scoped", async () => {
     findOneLean.mockResolvedValue(doc("comment"));
-    await expect(relabelMembersRole("doc-1", ["h1", "h2", "unknown"], "view")).resolves.toEqual({ kind: "ok" });
+    await expect(relabelMembersRole("doc-1", ["h1", "h2", "unknown"], "view")).resolves.toEqual({ kind: "ok", skipped: [] });
     expect(updateOne).toHaveBeenCalledWith(
       { docId: "doc-1" },
       { $set: { "bindings.$[elem].role": "view" } },

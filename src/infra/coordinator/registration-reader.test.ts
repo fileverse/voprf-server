@@ -21,18 +21,21 @@ describe("readCoordinatorRegistration", () => {
   const MEMBER = { address: "0x00000000000000000000000000000000000000DD" };
 
   it("returns the lowercased portal and owner from the coordinator's registration route, sending the shared secret", async () => {
-    fetchMock.mockResolvedValue({ status: 200, ok: true, json: async () => ({ portal: "0x00000000000000000000000000000000000000AA", scope: "personal", fileId: null, owner: OWNER }) });
+    fetchMock.mockResolvedValue({ status: 200, ok: true, json: async () => ({ portal: "0x00000000000000000000000000000000000000AA", scope: "personal", fileId: null, owner: OWNER, claimSettled: true }) });
     await expect(readCoordinatorRegistration("doc/1")).resolves.toEqual({
       portal: "0x00000000000000000000000000000000000000aa",
       scope: "personal",
       fileId: null,
       owner: { identityContract: "0x00000000000000000000000000000000000000cc" },
+      claimSettled: true,
     });
+    // A body that does not say the claim is settled counts as pending.
     fetchMock.mockResolvedValue({ status: 200, ok: true, json: async () => ({ portal: "0x00000000000000000000000000000000000000aa", fileId: 9, owner: MEMBER }) });
     await expect(readCoordinatorRegistration("doc")).resolves.toEqual({
       portal: "0x00000000000000000000000000000000000000aa",
       fileId: 9,
       owner: { address: "0x00000000000000000000000000000000000000dd" },
+      claimSettled: false,
     });
     fetchMock.mockResolvedValue({ status: 200, ok: true, json: async () => ({ portal: "0x00000000000000000000000000000000000000aa", fileId: "9", owner: OWNER }) });
     await expect(readCoordinatorRegistration("doc")).resolves.toMatchObject({ fileId: null });

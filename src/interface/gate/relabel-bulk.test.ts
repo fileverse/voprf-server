@@ -24,16 +24,16 @@ describe("POST /gate/relabel-bulk", () => {
     gate.assertCollaboratorAuthorized.mockResolvedValue(null);
   });
 
-  it("refuses a member bound at edit: a demote off edit goes through /relabel, which evicts", async () => {
-    gate.relabelMembersRole.mockResolvedValue({ kind: "editor", idHash: "h" });
-    await expect(handle(request(), response)).rejects.toMatchObject({ code: 400, message: GateErrorCode.BULK_RELABEL_OF_EDITOR });
-    expect(json).not.toHaveBeenCalled();
+  it("names the identifiers it skipped (bound at edit) and an empty eviction list", async () => {
+    gate.relabelMembersRole.mockResolvedValue({ kind: "ok", skipped: ["h"] });
+    await handle(request(), response);
+    expect(json).toHaveBeenCalledWith({ evictedHandles: [], skipped: ["h"] });
   });
 
-  it("answers an empty eviction list otherwise", async () => {
-    gate.relabelMembersRole.mockResolvedValue({ kind: "ok" });
-    await handle(request(), response);
-    expect(json).toHaveBeenCalledWith({ evictedHandles: [] });
+  it("404 for a doc the gate does not hold", async () => {
+    gate.relabelMembersRole.mockResolvedValue({ kind: "unknown-doc" });
+    await expect(handle(request(), response)).rejects.toMatchObject({ code: 404, message: GateErrorCode.DOC_NOT_REGISTERED });
+    expect(json).not.toHaveBeenCalled();
   });
 });
 

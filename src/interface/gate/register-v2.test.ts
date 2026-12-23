@@ -47,7 +47,7 @@ describe("register v2", () => {
     gate.registerGateDoc.mockResolvedValue({ kind: "ok", currentEpoch: 0 });
     gate.verifyIdentityUcan.mockResolvedValue({ identityContractAddress: CREATOR });
     gate.assertRegisterAuthorized.mockResolvedValue({ issuerDid: "did", collaborator: false });
-    coordinator.readCoordinatorRegistration.mockResolvedValue({ portal: PORTAL_LC, fileId: null, owner: BY_IDENTITY });
+    coordinator.readCoordinatorRegistration.mockResolvedValue({ portal: PORTAL_LC, fileId: null, owner: BY_IDENTITY, claimSettled: true });
   });
 
   it("registers with no file id, the derivation, and the identity binding", async () => {
@@ -116,6 +116,16 @@ describe("register v2", () => {
     gate.getGateDoc.mockResolvedValue({ docId: "doc", anchorRef: { chainId: 100, portalAddress: "0x00000000000000000000000000000000000000bb", fileId: 1 } });
     await handle(body(), response);
     expect(gate.registerGateDoc.mock.calls[0][4]).toMatchObject({ replaceForeignAnchor: true });
+  });
+
+  it("a takeover waits for a settled claim: a pending one is a retryable 409, a new record is created regardless", async () => {
+    coordinator.readCoordinatorRegistration.mockResolvedValue({ portal: PORTAL_LC, fileId: null, owner: BY_IDENTITY, claimSettled: false });
+    gate.getGateDoc.mockResolvedValue({ docId: "doc", anchorRef: { chainId: 100, portalAddress: "0x00000000000000000000000000000000000000bb", fileId: 1 } });
+    await expect(handle(body(), response)).rejects.toMatchObject({ code: 409, message: GateErrorCode.CLAIM_PENDING });
+    expect(gate.registerGateDoc).not.toHaveBeenCalled();
+    gate.getGateDoc.mockResolvedValue(null);
+    await handle(body(), response);
+    expect(gate.registerGateDoc.mock.calls[0][4]).toMatchObject({ replaceForeignAnchor: false });
   });
 
   it("a record on the same portal is never a takeover", async () => {

@@ -39,12 +39,16 @@ export const relabelMemberRole = async (
   return { kind: "ok", wasEdit, commitment: binding.commitment, evictedHandles };
 };
 
-export type RelabelBulkOutcome = { kind: "ok" } | { kind: "unknown-doc" } | { kind: "editor"; idHash: string };
+export type RelabelBulkOutcome = { kind: "ok"; skipped: string[] } | { kind: "unknown-doc" };
 
 /** Owner bulk relabel (changeTier WIDEN/NARROW): relabel every binding under the
  *  commitment of each given idHash to newRole. Commitment-scoped, same as the single
- *  relabel — a member with multiple identifiers moves entirely. A member bound at edit
- *  is refused: a demote off edit evicts, which only the single /relabel does. */
+ *  relabel — a member with multiple identifiers moves entirely. A commitment bound at
+ *  edit is skipped and stays at edit: a demote off edit evicts, which only the single
+ *  /relabel does. (One commitment can hold an edit binding next to a lower one, since a
+ *  second identifier enrolls capped at the commitment's role, so a caller filtering by
+ *  voucher role may send that member's lower identifier; and the caller has re-anchored
+ *  by now, so a refusal would leave the tier change half done.) */
 export const relabelMembersRole = async (
   docId: string,
   idHashes: string[],
@@ -54,18 +58,22 @@ export const relabelMembersRole = async (
   if (!doc) return { kind: "unknown-doc" };
 
   const commitments = new Set<string>();
+  const skipped: string[] = [];
   for (const idHash of idHashes) {
     const binding = doc.bindings.find((b) => b.idHash === idHash);
     if (!binding) continue;
-    if (doc.bindings.some((b) => b.commitment === binding.commitment && b.role === "edit")) return { kind: "editor", idHash };
+    if (doc.bindings.some((b) => b.commitment === binding.commitment && b.role === "edit")) {
+      skipped.push(idHash);
+      continue;
+    }
     commitments.add(binding.commitment);
   }
-  if (commitments.size === 0) return { kind: "ok" };
+  if (commitments.size === 0) return { kind: "ok", skipped };
 
   await GateDoc.updateOne(
     { docId },
     { $set: { "bindings.$[elem].role": newRole } },
     { arrayFilters: [{ "elem.commitment": { $in: [...commitments] } }] }
   );
-  return { kind: "ok" };
+  return { kind: "ok", skipped };
 };

@@ -19,6 +19,9 @@ export interface CoordinatorRegistration {
   /** who registered the doc: the identity contract (lowercase), or on a Collaborator portal the
    *  member address (lowercase). A v2 registration at the gate must come from the same one. */
   owner: { identityContract?: string; address?: string };
+  /** whether the coordinator's claim re-check has run for this record. A gate record pinned to another
+   *  portal is replaced only on a settled claim; absent in the body counts as not settled. */
+  claimSettled: boolean;
 }
 
 const TIMEOUT_MS = 5_000;
@@ -65,12 +68,18 @@ export const readCoordinatorRegistration = async (docId: string): Promise<Coordi
     return throwError({ code: 503, message: GateErrorCode.UPSTREAM_UNAVAILABLE });
   }
   const body = (await response.json().catch(() => null)) as
-    | { portal?: unknown; scope?: unknown; fileId?: unknown; owner?: unknown }
+    | { portal?: unknown; scope?: unknown; fileId?: unknown; owner?: unknown; claimSettled?: unknown }
     | null;
   const owner = body ? ownerOf(body.owner) : null;
   if (!body || typeof body.portal !== "string" || !HEX_ADDRESS.test(body.portal) || !owner) {
     return throwError({ code: 503, message: GateErrorCode.UPSTREAM_UNAVAILABLE });
   }
   const fileId = Number.isSafeInteger(body.fileId) && (body.fileId as number) >= 0 ? (body.fileId as number) : null;
-  return { portal: body.portal.toLowerCase(), fileId, owner, ...(typeof body.scope === "string" ? { scope: body.scope } : {}) };
+  return {
+    portal: body.portal.toLowerCase(),
+    fileId,
+    owner,
+    claimSettled: body.claimSettled === true,
+    ...(typeof body.scope === "string" ? { scope: body.scope } : {}),
+  };
 };

@@ -116,8 +116,14 @@ async function registerDoc(req: Request, res: Response): Promise<void> {
     registrant = registration.owner;
     const stored = await getGateDoc(docId);
     const sameRecord = Boolean(stored && stored.derivation === "v2" && stored.anchorRef.portalAddress === anchor.portalAddress);
-    // A record on another portal, v1 or v2, is replaced: the coordinator names this one.
+    // A record on another portal, v1 or v2, is replaced: the coordinator names this one. Only once its
+    // claim is settled: while the re-check is pending, a doc an old client wrote moments ago (not yet
+    // indexed) could be registered elsewhere and take the real record. Real takeovers (an old doc on
+    // its own portal, or after a freeze) are settled already, so nothing legitimate waits.
     replaceForeignAnchor = Boolean(stored && stored.anchorRef.portalAddress !== anchor.portalAddress);
+    if (replaceForeignAnchor && !registration.claimSettled) {
+      return throwError({ code: 409, message: GateErrorCode.CLAIM_PENDING });
+    }
     if (sameRecord && stored?.anchorRef.fileId !== undefined) authAnchor = { ...anchor, fileId: stored.anchorRef.fileId };
     // A file id lands only when the coordinator, which watched the chain write, names the same one:
     // otherwise any admin could pin a file of their own and own the doc for good.
